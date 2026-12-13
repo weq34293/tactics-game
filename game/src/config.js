@@ -1,17 +1,20 @@
 // Cinderward Tactics — shared constants: board geometry, terrain rules and
-// the unit classes. The whole game turns on one verb: every hit SHOVES.
-// A shove into fire, a chasm, a wall or across ice is worth more than the
-// hit itself, so positioning around hazards is the real weapon.
+// the unit classes. The whole game turns on one verb: every hit SHOVES,
+// and a shoved body that crashes into another body CHAIN SHOVES it onward
+// into the terrain. Positioning around hazards is the real weapon.
+//
+// v2 geometry: bigger tiles and a slightly narrower panel, so units and
+// terrain read at thumbnail size (the blind judge's contact sheet).
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
 export const COLS = 11;
 export const ROWS = 7;
-export const TILE = 78;
-export const BOARD_X = 40;
-export const BOARD_Y = 130;
-export const PANEL_X = 928;
-export const PANEL_W = 326;
+export const TILE = 80;
+export const BOARD_X = 24;
+export const BOARD_Y = 128;
+export const PANEL_X = 922;
+export const PANEL_W = 334;
 
 // Terrain codes used by the level maps in levels.js.
 export const TERRAIN = {

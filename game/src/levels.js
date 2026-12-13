@@ -1,6 +1,8 @@
 // The three maps. Each one teaches a new way to weaponise the ground:
-// map 1 fire and the ford, map 2 black ice and the chasm, map 3 the Warden
-// on his crown of basalt, where only a chasm shove truly hurts him.
+// map 1 fire, the ford and the chain shove, map 2 black ice and the
+// chasm, map 3 the Warden on his crown of basalt, where only a chasm
+// shove truly hurts him. Enemy starts are paired up on purpose: domino
+// lines are there for the player who spots them.
 // Legend: . embergrass  F pinewood  H highland  ~ fordwater  * wildfire
 //         I black ice   O chasm     # basalt wall
 
@@ -8,7 +10,7 @@ export const LEVELS = [
   {
     name: '1 · EMBER FORD',
     objective: 'DEFEAT THE ASH BAND',
-    hint: 'Every hit SHOVES. Push them into the fire!',
+    hint: 'Every hit SHOVES — slam foes into each other: CHAIN SHOVE!',
     rows: [
       '..F....F...',
       '.H..~~..F..',

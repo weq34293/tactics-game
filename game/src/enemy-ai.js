@@ -1,10 +1,66 @@
-// Enemy brain: each foe scores every (move, target) pair by expected damage
-// plus the hazard bonus of the shove it would cause, with a kill premium and
-// a small penalty for ending its move standing in fire or beside three
-// heroes. The ash band shoves back — that is the game.
+// Enemy brain: each foe scores every (move, target) pair by expected
+// NET damage — chain shoves count too, so the ash band deliberately
+// dominoes heroes into each other and into hazards, while a chain that
+// would crash into its own allies is priced as the friendly fire it is.
+// When advancing, foes also refuse to stand in a domino line: directly
+// behind an ally with a hero lined up on the far side is where chain
+// shoves are born, and the band has learned not to gift-wrap them.
 
 import { canAttackFrom, livingUnits, moveRange, terrainAt } from './board.js';
 import { previewStrike } from './combat.js';
+
+// Net value of a previewed strike for the enemy side: damage to heroes
+// counts for, damage to fellow foes (chain friendly fire) counts against.
+export function netChainValue(state, preview) {
+  let net = preview.damage; // the primary target is always a hero here
+  for (const seg of preview.shove.segments) {
+    net += seg.side === 'hero' ? seg.damage : -seg.damage * 1.3;
+  }
+  return net;
+}
+
+// How exposed a tile is to being chain-shoved next hero turn: standing
+// directly behind a fellow foe, with a hero aligned on the ally's far
+// side within striking distance, means one shove dominoes through both.
+export function dominoDanger(state, enemy, tile) {
+  const heroes = livingUnits(state, 'hero');
+  const allies = livingUnits(state, 'enemy').filter((u) => u.id !== enemy.id);
+  let danger = 0;
+  for (const ally of allies) {
+    const dx = tile.x - ally.x;
+    const dy = tile.y - ally.y;
+    if (Math.abs(dx) + Math.abs(dy) !== 1) continue;
+    // A hero on the opposite side of the ally, same row/column, close
+    // enough to strike the ally and start the domino into this tile.
+    for (const hero of heroes) {
+      const hx = ally.x - hero.x;
+      const hy = ally.y - hero.y;
+      const aligned = (hx !== 0 && Math.sign(hx) === dx && hy === 0)
+        || (hy !== 0 && Math.sign(hy) === dy && hx === 0);
+      if (aligned && Math.abs(hx) + Math.abs(hy) <= 3) danger += 9;
+    }
+    // Even without a lined-up hero, queueing directly behind an ally
+    // near the heroes invites a chain; a small nudge to spread out.
+    const nearHero = heroes.some(
+      (h) => Math.abs(h.x - ally.x) + Math.abs(h.y - ally.y) <= 3,
+    );
+    if (nearHero) danger += 2.5;
+  }
+  // Standing with fire or the chasm at your back, facing the heroes,
+  // is how shoves kill; price the backdrop.
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const behind = terrainAt(state, tile.x + dx, tile.y + dy);
+    const heroAhead = heroes.some(
+      (h) => Math.sign(h.x - tile.x) === -dx && Math.sign(h.y - tile.y) === -dy
+        && Math.abs(h.x - tile.x) + Math.abs(h.y - tile.y) <= 3,
+    );
+    if (!heroAhead) continue;
+    if (behind === 'O') danger += 7;
+    if (behind === '*') danger += 4;
+    if (behind === '#') danger += 1.5;
+  }
+  return danger;
+}
 
 export function planEnemyActivation(state, enemy) {
   const heroes = livingUnits(state, 'hero');
@@ -33,10 +89,12 @@ export function planEnemyActivation(state, enemy) {
       // Preview from the candidate tile without mutating the real unit.
       const ghost = { ...enemy, x: tile.x, y: tile.y, movedTiles: tile.cost };
       const preview = previewStrike(state, ghost, hero);
-      let score = (preview.total * preview.hitChance) / 100;
+      let score = (netChainValue(state, preview) * preview.hitChance) / 100;
       if (preview.kills) score += 25;
-      if (preview.shove.notes.length) score += 6;
+      if (preview.shove.chain >= 2) score += 7 * (preview.shove.chain - 1);
+      if (preview.shove.notes.length) score += 4;
       score -= tile.cost * 0.15;
+      score -= dominoDanger(state, enemy, tile) * 0.6;
       if (terrainAt(state, tile.x, tile.y) === '*') score -= 8;
       if (!best || score > best.score) {
         best = { type: 'strike', moveTo: tile, targetId: hero.id, score };
@@ -46,7 +104,7 @@ export function planEnemyActivation(state, enemy) {
   if (best) return best;
 
   // Nobody in reach: advance on the nearest hero, preferring cover and
-  // highland, avoiding fire.
+  // highland, avoiding fire — and never gift-wrapping a domino line.
   let bestTile = { x: enemy.x, y: enemy.y, cost: 0 };
   let bestScore = -Infinity;
   for (const tile of range.tiles) {
@@ -58,6 +116,7 @@ export function planEnemyActivation(state, enemy) {
     if (ground === 'F') score += 2;
     if (ground === 'H') score += 2;
     if (ground === '*') score -= 10;
+    score -= dominoDanger(state, enemy, tile);
     if (score > bestScore) {
       bestScore = score;
       bestTile = tile;

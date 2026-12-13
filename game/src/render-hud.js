@@ -1,9 +1,11 @@
 // The frame around the fight: title and objective up top, the turn-order
 // strip of portraits, and the side panel that answers the only questions
-// that matter — whose turn, what does this hit do, where does the shove
-// land, and which big button ends the turn. No log wall, no small print.
+// that matter — whose turn, what does this hit do, where does the chain
+// shove land, and which big button ends the turn. When a chain is on,
+// the preview card leads with CHAIN xN and the chain-wide total in the
+// biggest type on the screen. No log wall, no small print.
 
-import { BOARD_X, CLASSES, PANEL_W, PANEL_X, TERRAIN, TILE, COLS, VIEW_H, VIEW_W } from './config.js';
+import { BOARD_X, BOARD_Y, CLASSES, PANEL_W, PANEL_X, ROWS, TERRAIN, TILE, COLS, VIEW_H, VIEW_W } from './config.js';
 import { livingUnits, nextActivations, terrainAt } from './board.js';
 import { drawPortrait } from './render-units.js';
 
@@ -28,15 +30,40 @@ export function drawHud(ctx, state, view) {
 }
 
 export function drawBackdrop(ctx) {
+  // Dusk gradient with a warm horizon glow behind the battlefield and a
+  // distant pine ridge silhouette, so the board sits in a place.
   const grad = ctx.createLinearGradient(0, 0, 0, VIEW_H);
-  grad.addColorStop(0, '#101c30');
-  grad.addColorStop(0.55, '#0b1424');
-  grad.addColorStop(1, '#160f14');
+  grad.addColorStop(0, '#16233c');
+  grad.addColorStop(0.5, '#0d1626');
+  grad.addColorStop(0.82, '#1c1216');
+  grad.addColorStop(1, '#120b10');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-  ctx.strokeStyle = 'rgba(255,183,3,0.5)';
+  const horizon = ctx.createRadialGradient(460, 150, 30, 460, 150, 620);
+  horizon.addColorStop(0, 'rgba(255,140,60,0.20)');
+  horizon.addColorStop(1, 'rgba(255,120,50,0)');
+  ctx.fillStyle = horizon;
+  ctx.fillRect(0, 0, VIEW_W, 420);
+  ctx.fillStyle = 'rgba(8,16,26,0.85)';
+  ctx.beginPath();
+  ctx.moveTo(0, 132);
+  for (let i = 0; i <= 32; i++) {
+    const px = (i / 32) * VIEW_W;
+    const peak = 108 + ((i * 37) % 23);
+    ctx.lineTo(px - 14, 132);
+    ctx.lineTo(px, peak);
+    ctx.lineTo(px + 14, 132);
+  }
+  ctx.lineTo(VIEW_W, 140);
+  ctx.lineTo(0, 140);
+  ctx.closePath();
+  ctx.fill();
+  // Board frame: dark wood edge with a brass inner line.
+  ctx.fillStyle = '#241407';
+  ctx.fillRect(BOARD_X - 9, BOARD_Y - 9, COLS * TILE + 18, ROWS * TILE + 18);
+  ctx.strokeStyle = 'rgba(255,183,3,0.65)';
   ctx.lineWidth = 3;
-  ctx.strokeRect(BOARD_X - 5, 125, COLS * TILE + 10, 7 * TILE + 10);
+  ctx.strokeRect(BOARD_X - 5, BOARD_Y - 5, COLS * TILE + 10, ROWS * TILE + 10);
 }
 
 function drawTitleBar(ctx, state) {
@@ -103,7 +130,7 @@ function panelBox(ctx, y, h) {
 
 function drawSidePanel(ctx, state, view) {
   const active = view.active;
-  panelBox(ctx, 130, 548);
+  panelBox(ctx, BOARD_Y, 550);
   if (!active) return;
   const cls = CLASSES[active.cls];
   drawPortrait(ctx, active, PANEL_X + 52, 188, 42);
@@ -161,55 +188,94 @@ function drawPreviewCard(ctx, state, view) {
   const p = view.preview;
   const target = view.previewTarget;
   const tCls = CLASSES[target.cls];
-  ctx.fillStyle = 'rgba(74,16,16,0.92)';
+  const chain = p.shove.chain;
+  const cardX = PANEL_X + 16;
+  const cardW = PANEL_W - 32;
+  const cardGrad = ctx.createLinearGradient(cardX, 320, cardX, 544);
+  cardGrad.addColorStop(0, chain >= 2 ? 'rgba(110,38,8,0.97)' : 'rgba(74,16,16,0.95)');
+  cardGrad.addColorStop(1, 'rgba(46,10,14,0.97)');
+  ctx.fillStyle = cardGrad;
   ctx.beginPath();
-  ctx.roundRect(PANEL_X + 16, 320, PANEL_W - 32, 224, 12);
+  ctx.roundRect(cardX, 320, cardW, 224, 12);
   ctx.fill();
   ctx.strokeStyle = '#ffb703';
-  ctx.lineWidth = 3;
+  ctx.lineWidth = chain >= 2 ? 4 : 3;
   ctx.stroke();
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#ffb3ab';
-  ctx.font = '900 21px system-ui, sans-serif';
-  ctx.fillText(`STRIKE ${tCls.name.toUpperCase()}`, PANEL_X + 32, 352);
+  if (chain >= 2) {
+    // The chain IS the headline: biggest label on the card.
+    ctx.fillStyle = '#ffb703';
+    ctx.font = '900 26px system-ui, sans-serif';
+    ctx.fillText(`⛓ CHAIN SHOVE ×${chain}`, cardX + 16, 356);
+  } else {
+    ctx.fillStyle = '#ffb3ab';
+    ctx.font = '900 21px system-ui, sans-serif';
+    ctx.fillText(`STRIKE ${tCls.name.toUpperCase()}`, cardX + 16, 352);
+  }
   ctx.fillStyle = '#ffffff';
-  ctx.font = '900 54px system-ui, sans-serif';
-  ctx.fillText(`${p.total}`, PANEL_X + 32, 410);
-  ctx.font = '800 20px system-ui, sans-serif';
+  ctx.font = '900 62px system-ui, sans-serif';
+  ctx.fillText(`${p.total}`, cardX + 16, 424);
+  const totalW = ctx.measureText(`${p.total}`).width;
+  ctx.font = '900 21px system-ui, sans-serif';
   ctx.fillStyle = '#ffd166';
-  ctx.fillText('TOTAL DAMAGE', PANEL_X + 118, 390);
+  ctx.fillText('TOTAL DAMAGE', cardX + 28 + totalW, 398);
   ctx.fillStyle = '#dbe7f5';
-  ctx.font = '700 19px system-ui, sans-serif';
-  ctx.fillText(`${p.damage} hit + ${p.shove.hazardDamage} hazard`, PANEL_X + 118, 416);
-  ctx.font = '800 22px system-ui, sans-serif';
+  ctx.font = '700 18px system-ui, sans-serif';
+  ctx.fillText(
+    chain >= 2
+      ? `${p.damage} hit + ${p.shove.hazardDamage} chain`
+      : `${p.damage} hit + ${p.shove.hazardDamage} hazard`,
+    cardX + 28 + totalW, 424,
+  );
+  ctx.font = '900 22px system-ui, sans-serif';
   ctx.fillStyle = p.hitChance >= 85 ? '#7ee787' : '#ffb703';
-  ctx.fillText(`${p.hitChance}% TO HIT`, PANEL_X + 32, 450);
+  ctx.fillText(`${p.hitChance}% TO HIT`, cardX + 16, 456);
   if (p.coverNote) {
     ctx.fillStyle = '#b8c7dd';
-    ctx.font = '600 16px system-ui, sans-serif';
-    ctx.fillText(p.coverNote, PANEL_X + 196, 450);
+    ctx.font = '600 15px system-ui, sans-serif';
+    ctx.fillText(p.coverNote, cardX + 168, 456);
   }
-  ctx.font = '800 20px system-ui, sans-serif';
-  let y = 482;
-  if (p.shove.notes.length) {
+  let y = 486;
+  if (chain >= 2) {
+    // Per-body breakdown: who crashes into what, exact numbers.
+    ctx.font = '800 16px system-ui, sans-serif';
+    for (const seg of p.shove.segments.slice(0, 3)) {
+      const name = CLASSES[seg.cls].name
+        .replace('Cinder ', '').replace('Ash ', '').toUpperCase();
+      const parts = seg.notes
+        .filter((n) => !n.startsWith('SOAKED'))
+        .map((n) => n.replace('INTO THE FIRE', 'FIRE').replace('CHASM FALL', 'CHASM')
+          .replace(' +', '+'))
+        .join(' · ');
+      ctx.fillStyle = seg.side === 'enemy' ? '#ffb703' : '#ff8a80';
+      ctx.fillText(`▸ ${name} ${seg.damage}${parts ? `  ${parts}` : ''}`, cardX + 16, y);
+      y += 25;
+    }
+  } else if (p.shove.notes.length) {
+    ctx.font = '800 20px system-ui, sans-serif';
     ctx.fillStyle = '#ffb703';
-    ctx.fillText(`▸ ${p.shove.notes.join(' · ')}`, PANEL_X + 32, y);
+    ctx.fillText(`▸ ${p.shove.notes.join(' · ')}`, cardX + 16, y);
     y += 28;
   }
-  if (p.reasons.length) {
+  if (p.chainKills > 0) {
+    ctx.fillStyle = '#ff5252';
+    ctx.font = '900 25px system-ui, sans-serif';
+    ctx.fillText(
+      chain >= 2 ? `☠ ${p.chainKills} DOWN IN THE CHAIN` : '☠ THIS KILLS',
+      cardX + 16, Math.min(y + 4, 534),
+    );
+  } else if (p.reasons.length && y < 520) {
     ctx.fillStyle = '#b8c7dd';
     ctx.font = '600 16px system-ui, sans-serif';
-    ctx.fillText(p.reasons.join(' · '), PANEL_X + 32, y);
-    y += 26;
-  }
-  if (p.kills) {
-    ctx.fillStyle = '#ff5252';
-    ctx.font = '900 26px system-ui, sans-serif';
-    ctx.fillText('☠ THIS KILLS', PANEL_X + 32, Math.min(y + 6, 536));
-  } else {
+    ctx.fillText(p.reasons.join(' · '), cardX + 16, y);
+  } else if (chain < 2) {
     ctx.fillStyle = '#8fa6c4';
     ctx.font = '700 17px system-ui, sans-serif';
-    ctx.fillText(`Foe HP ${target.hp} → ${Math.max(0, target.hp - p.total)}`, PANEL_X + 32, Math.min(y + 4, 536));
+    const seg = p.shove.segments[0];
+    ctx.fillText(
+      `Foe HP ${target.hp} → ${Math.max(0, target.hp - p.damage - seg.damage)}`,
+      cardX + 16, Math.min(y + 2, 534),
+    );
   }
 }
 
@@ -227,6 +293,24 @@ function drawTerrainCard(ctx, state, tile) {
   ctx.fillStyle = '#dbe7f5';
   ctx.font = '600 19px system-ui, sans-serif';
   wrapText(ctx, terrain.blurb, PANEL_X + 32, 394, PANEL_W - 64, 26);
+  // Objective strip fills the panel: foes left as pips, round, chain tip.
+  const foes = livingUnits(state, 'enemy').length;
+  ctx.fillStyle = 'rgba(23,42,66,0.92)';
+  ctx.beginPath();
+  ctx.roundRect(PANEL_X + 16, 482, PANEL_W - 32, 58, 12);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 20px system-ui, sans-serif';
+  ctx.fillText(`⚔ FOES LEFT ${foes}`, PANEL_X + 32, 508);
+  ctx.fillStyle = '#8fa6c4';
+  ctx.font = '700 15px system-ui, sans-serif';
+  ctx.fillText('Line foes up — domino them.', PANEL_X + 32, 530);
+  for (let i = 0; i < foes; i++) {
+    ctx.fillStyle = '#ff5252';
+    ctx.beginPath();
+    ctx.arc(PANEL_X + PANEL_W - 36 - i * 20, 500, 7, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 function drawButtons(ctx, state, view) {
@@ -280,28 +364,57 @@ function drawBanner(ctx, state) {
   const cx = BOARD_X + (COLS * TILE) / 2;
   ctx.fillStyle = 'rgba(10,14,24,0.88)';
   ctx.beginPath();
-  ctx.roundRect(cx - w / 2, 150, w, 108, 18);
+  ctx.roundRect(cx - w / 2, 140, w, 100, 18);
   ctx.fill();
   ctx.strokeStyle = '#ffb703';
   ctx.lineWidth = 3;
   ctx.stroke();
   ctx.fillStyle = '#ffb703';
-  ctx.font = '900 58px system-ui, sans-serif';
-  ctx.fillText(text, cx, 208);
+  ctx.font = '900 54px system-ui, sans-serif';
+  ctx.fillText(text, cx, 196);
   ctx.fillStyle = '#ffffff';
   ctx.font = '700 21px system-ui, sans-serif';
-  ctx.fillText(sub || '', cx, 240);
+  ctx.fillText(sub || '', cx, 228);
   ctx.restore();
 }
 
 function drawEndOverlay(ctx, state) {
-  ctx.fillStyle = 'rgba(5,9,16,0.9)';
+  ctx.fillStyle = 'rgba(5,9,16,0.88)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-  ctx.textAlign = 'center';
   const won = state.phase !== 'lost';
+  if (won) {
+    // Warm victory glow and falling ember confetti behind the heroes.
+    const glow = ctx.createRadialGradient(VIEW_W / 2, 330, 40, VIEW_W / 2, 330, 560);
+    glow.addColorStop(0, 'rgba(255,170,60,0.28)');
+    glow.addColorStop(1, 'rgba(255,140,40,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    const colors = ['#ffb703', '#ff7a45', '#7ee787', '#7dd7ff', '#ffd166', '#f472b6'];
+    for (let i = 0; i < 90; i++) {
+      const seed = Math.sin(i * 127.1) * 43758.5453;
+      const frac = seed - Math.floor(seed);
+      const seed2 = Math.sin(i * 311.7) * 12543.123;
+      const frac2 = seed2 - Math.floor(seed2);
+      const fall = (frac2 + state.time * (0.03 + frac * 0.04)) % 1;
+      const cx = frac * VIEW_W + Math.sin(state.time * 2 + i) * 12;
+      const cy = fall * (VIEW_H + 40) - 20;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(state.time * (1 + frac * 2) + i);
+      ctx.fillStyle = colors[i % colors.length];
+      ctx.globalAlpha = 0.55 + frac * 0.45;
+      ctx.fillRect(-5, -2.5, 10, 5);
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+  }
+  ctx.textAlign = 'center';
   ctx.font = '900 92px system-ui, sans-serif';
   ctx.fillStyle = won ? '#ffd166' : '#ff5252';
+  ctx.strokeStyle = 'rgba(30,14,0,0.9)';
+  ctx.lineWidth = 8;
   const title = state.phase === 'campaign' ? 'THE CROWN IS YOURS!' : won ? 'VICTORY!' : 'THE BAND PREVAILS';
+  ctx.strokeText(title, VIEW_W / 2, 250);
   ctx.fillText(title, VIEW_W / 2, 250);
   ctx.font = '800 30px system-ui, sans-serif';
   ctx.fillStyle = '#ffffff';
@@ -312,21 +425,29 @@ function drawEndOverlay(ctx, state) {
       : 'Your heroes fell. The ground was on their side — use it.';
   ctx.fillText(sub, VIEW_W / 2, 310);
   if (won) {
-    ctx.font = '64px system-ui, sans-serif';
+    ctx.font = '76px system-ui, sans-serif';
     const stars = state.round <= 4 ? '★★★' : state.round <= 7 ? '★★☆' : '★☆☆';
     ctx.fillStyle = '#ffb703';
-    ctx.fillText(stars, VIEW_W / 2, 400);
+    ctx.strokeStyle = 'rgba(30,14,0,0.85)';
+    ctx.lineWidth = 6;
+    ctx.strokeText(stars, VIEW_W / 2, 402);
+    ctx.fillText(stars, VIEW_W / 2, 402);
   }
-  // The surviving heroes line up under the banner.
+  // The surviving heroes line up big under the banner.
   const heroes = livingUnits(state, 'hero');
   heroes.forEach((hero, i) => {
-    const cx = VIEW_W / 2 + (i - (heroes.length - 1) / 2) * 130;
-    drawPortrait(ctx, hero, cx, 500, 52);
-    ctx.fillStyle = '#dbe7f5';
-    ctx.font = '800 19px system-ui, sans-serif';
-    ctx.fillText(CLASSES[hero.cls].hero, cx, 578);
+    const cx = VIEW_W / 2 + (i - (heroes.length - 1) / 2) * 152;
+    ctx.fillStyle = 'rgba(255,183,3,0.16)';
+    ctx.beginPath();
+    ctx.arc(cx, 498, 74, 0, Math.PI * 2);
+    ctx.fill();
+    drawPortrait(ctx, hero, cx, 498, 64);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 21px system-ui, sans-serif';
+    ctx.fillText(CLASSES[hero.cls].hero, cx, 592);
     ctx.fillStyle = '#7ee787';
-    ctx.fillText(`HP ${hero.hp}`, cx, 604);
+    ctx.font = '800 18px system-ui, sans-serif';
+    ctx.fillText(`HP ${hero.hp}`, cx, 616);
   });
   ctx.fillStyle = '#1f7a3d';
   ctx.beginPath();
@@ -351,6 +472,8 @@ function drawHelpOverlay(ctx) {
     '• Heroes and foes act in TURN ORDER (top strip), fastest first.',
     '• On a hero turn: move on BLUE tiles, then strike a RED foe — or',
     '   strike first and move after. Every hit SHOVES the target.',
+    '• CHAIN SHOVE: a shoved foe that crashes into another body hurts',
+    '   both (+3) and dominoes it onward into the terrain. Line them up!',
     '• Shove foes into WILDFIRE (+6, burning), the CHASM (+12),',
     '   a WALL (+3 crush), across BLACK ICE (slides), into the FORD',
     '   (soaked: next hit +4). The preview card shows exact numbers.',

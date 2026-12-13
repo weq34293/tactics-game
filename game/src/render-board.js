@@ -1,22 +1,35 @@
-// Painting the ground: embergrass, pinewood, highland, fordwater, wildfire,
-// black ice, chasm and basalt — each tile readable at thumbnail size by
-// colour first and silhouette second. Move tiles glow blue, attack tiles
-// glow red, and the shove destination gets a fat arrow so the plan reads
-// before the click.
+// Painting the ground (v2): every terrain gets gradient light, texture
+// and props so no tile reads as a flat chessboard square at thumbnail
+// size — embergrass with tufts, flowers and stones; layered pines;
+// a highland plateau with cliff strata; fordwater with foam and sparkle;
+// wildfire with glow and a white-hot core; black ice with shine and
+// cracks; a chasm with depth, rim rock and fog; basalt walls as 3D
+// blocks. Grid lines are weakened to a whisper. Move tiles glow blue,
+// attack tiles glow red, and the shove plan gets a fat amber arrow that
+// runs THROUGH every body in the chain, labelled CHAIN xN.
 
-import { BOARD_X, BOARD_Y, COLS, ROWS, TILE, key } from './config.js';
+import { BOARD_X, BOARD_Y, COLS, ROWS, TILE, VIEW_H, VIEW_W } from './config.js';
 import { terrainAt } from './board.js';
 
+// [top light, bottom shade] per terrain — one warm light source, top-left.
 const GROUND = {
-  '.': ['#2e5d3a', '#356b42'],
-  F: ['#1d4630', '#235238'],
-  H: ['#8a6b42', '#9a7a4c'],
-  '~': ['#155e7a', '#1a6f8f'],
-  '*': ['#7a2d10', '#8f3a14'],
-  I: ['#9fd4e8', '#b5e2f2'],
-  O: ['#05070d', '#0a0e18'],
-  '#': ['#3a3f4a', '#454b58'],
+  '.': ['#47834c', '#2c5a36'],
+  F: ['#2a5c3e', '#173d28'],
+  H: ['#b08d55', '#7d5f36'],
+  '~': ['#1d7fa3', '#0e4a66'],
+  '*': ['#8f3a14', '#4a1a08'],
+  I: ['#c4e9f6', '#7fb8d4'],
+  O: ['#141b2a', '#04060c'],
+  '#': ['#4d5566', '#2b303c'],
 };
+
+// Deterministic per-tile hash: props are stable between frames and shots.
+function hash(x, y, salt = 0) {
+  let h = (x * 374761393 + y * 668265263 + salt * 2246822519) >>> 0;
+  h = (h ^ (h >> 13)) >>> 0;
+  h = Math.imul(h, 1274126177) >>> 0;
+  return ((h ^ (h >> 16)) >>> 0) / 4294967296;
+}
 
 export function drawBoard(ctx, state, view) {
   const t = state.time;
@@ -25,147 +38,404 @@ export function drawBoard(ctx, state, view) {
       const code = terrainAt(state, x, y);
       const px = BOARD_X + x * TILE;
       const py = BOARD_Y + y * TILE;
-      const [a, b] = GROUND[code];
-      ctx.fillStyle = (x + y) % 2 ? a : b;
+      const [top, bottom] = GROUND[code];
+      const grad = ctx.createLinearGradient(px, py, px + TILE * 0.4, py + TILE);
+      grad.addColorStop(0, top);
+      grad.addColorStop(1, bottom);
+      ctx.fillStyle = grad;
       ctx.fillRect(px, py, TILE, TILE);
-      drawTerrainGlyph(ctx, code, px, py, x, y, t);
-      ctx.strokeStyle = 'rgba(6,12,20,0.55)';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(px + 1, py + 1, TILE - 2, TILE - 2);
+      // Whisper of checker so movement counting still works.
+      if ((x + y) % 2) {
+        ctx.fillStyle = 'rgba(255,244,200,0.05)';
+        ctx.fillRect(px, py, TILE, TILE);
+      }
+      drawTerrain(ctx, code, px, py, x, y, t);
+      // Bevel: lit top edge, soft dark seam — tiles feel laid, not drawn.
+      ctx.fillStyle = 'rgba(255,255,240,0.07)';
+      ctx.fillRect(px, py, TILE, 2);
+      ctx.strokeStyle = 'rgba(6,14,10,0.30)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(px + 0.75, py + 0.75, TILE - 1.5, TILE - 1.5);
     }
   }
   drawRangeOverlays(ctx, state, view);
-  drawShoveArrow(ctx, state, view);
 }
 
-function drawTerrainGlyph(ctx, code, px, py, x, y, t) {
+function drawTerrain(ctx, code, px, py, x, y, t) {
   const cx = px + TILE / 2;
   const cy = py + TILE / 2;
   const sway = Math.sin(t * 2 + x * 1.7 + y * 2.3) * 2;
-  if (code === 'F') {
-    for (const [ox, oy, s] of [[-18, 8, 30], [14, 10, 36], [0, -12, 40]]) {
-      ctx.fillStyle = '#123524';
-      ctx.beginPath();
-      ctx.moveTo(cx + ox, cy + oy - s);
-      ctx.lineTo(cx + ox - s * 0.55, cy + oy + s * 0.5);
-      ctx.lineTo(cx + ox + s * 0.55, cy + oy + s * 0.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#2f7d4f';
-      ctx.beginPath();
-      ctx.moveTo(cx + ox, cy + oy - s);
-      ctx.lineTo(cx + ox - s * 0.34, cy + oy + s * 0.12);
-      ctx.lineTo(cx + ox + s * 0.34, cy + oy + s * 0.12);
-      ctx.closePath();
-      ctx.fill();
-    }
-  } else if (code === 'H') {
-    ctx.fillStyle = '#6d5433';
+  if (code === '.') drawGrass(ctx, px, py, x, y, sway);
+  else if (code === 'F') drawPines(ctx, px, py, x, y, sway);
+  else if (code === 'H') drawHighland(ctx, px, py, cx, cy);
+  else if (code === '~') drawWater(ctx, px, py, cx, cy, x, y, t);
+  else if (code === '*') drawFire(ctx, px, py, cx, cy, x, y, t, sway);
+  else if (code === 'I') drawIce(ctx, px, py, cx, cy, x, y, t);
+  else if (code === 'O') drawChasm(ctx, px, py, cx, cy, x, y, t);
+  else if (code === '#') drawWall(ctx, px, py, cx, cy, x, y);
+}
+
+function drawGrass(ctx, px, py, x, y, sway) {
+  // Warm dirt mottling kills the flat-green read.
+  for (let i = 0; i < 3; i++) {
+    const ox = 14 + hash(x, y, i) * 52;
+    const oy = 14 + hash(x, y, i + 9) * 52;
+    ctx.fillStyle = i === 0 ? 'rgba(120,96,48,0.20)' : 'rgba(20,60,28,0.25)';
     ctx.beginPath();
-    ctx.moveTo(px + 8, py + TILE - 10);
-    ctx.lineTo(cx, py + 14);
-    ctx.lineTo(px + TILE - 8, py + TILE - 10);
-    ctx.closePath();
+    ctx.ellipse(px + ox, py + oy, 13 + hash(x, y, i + 20) * 10, 7, hash(x, y, i) * 3, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#e8dcc0';
-    ctx.beginPath();
-    ctx.moveTo(cx - 13, py + 30);
-    ctx.lineTo(cx, py + 14);
-    ctx.lineTo(cx + 13, py + 30);
-    ctx.lineTo(cx + 4, py + 24);
-    ctx.lineTo(cx - 4, py + 28);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#ffe9a8';
-    ctx.font = 'bold 20px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('▲', cx, py + TILE - 14);
-  } else if (code === '~') {
-    ctx.strokeStyle = 'rgba(190,240,255,0.85)';
-    ctx.lineWidth = 4;
-    ctx.lineCap = 'round';
-    for (const oy of [-16, 2, 20]) {
+  }
+  // Tuft clusters: three blades each, hash-placed.
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 4; i++) {
+    const bx = px + 12 + hash(x, y, 30 + i) * 56;
+    const by = py + 24 + hash(x, y, 40 + i) * 48;
+    ctx.strokeStyle = i % 2 ? 'rgba(150,230,140,0.38)' : 'rgba(90,180,95,0.42)';
+    ctx.lineWidth = 3;
+    for (const lean of [-5, 0, 5]) {
       ctx.beginPath();
-      for (let i = 0; i <= 4; i++) {
-        const wx = px + 12 + i * 14;
-        const wy = cy + oy + Math.sin(t * 3 + i * 1.4 + y) * 3;
-        if (i === 0) ctx.moveTo(wx, wy); else ctx.lineTo(wx, wy);
-      }
+      ctx.moveTo(bx, by);
+      ctx.quadraticCurveTo(bx + lean + sway, by - 9, bx + lean * 1.7 + sway * 1.6, by - 16);
       ctx.stroke();
     }
-  } else if (code === '*') {
-    for (const [ox, s] of [[-18, 30], [2, 42], [20, 26]]) {
-      const flicker = Math.sin(t * 9 + x * 3 + ox) * 4;
-      ctx.fillStyle = '#ff7a1a';
+  }
+  // Occasional flowers or a stone: the eye needs landmarks on empty tiles.
+  const roll = hash(x, y, 77);
+  if (roll < 0.38) {
+    const colors = ['#ff9ec4', '#ffd23f', '#ff8a5c'];
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = colors[i];
       ctx.beginPath();
-      ctx.moveTo(cx + ox - s * 0.42, py + TILE - 8);
-      ctx.quadraticCurveTo(cx + ox - s * 0.5, cy, cx + ox + sway, py + TILE - 8 - s - flicker);
-      ctx.quadraticCurveTo(cx + ox + s * 0.5, cy, cx + ox + s * 0.42, py + TILE - 8);
+      ctx.arc(px + 16 + hash(x, y, 80 + i) * 48, py + 16 + hash(x, y, 90 + i) * 48, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (roll > 0.78) {
+    const sx = px + 20 + hash(x, y, 95) * 40;
+    const sy = py + 48 + hash(x, y, 96) * 20;
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.beginPath();
+    ctx.ellipse(sx, sy + 4, 11, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#8b95a3';
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, 10, 7, 0, Math.PI, 0);
+    ctx.fill();
+    ctx.fillStyle = '#c3ccd8';
+    ctx.beginPath();
+    ctx.ellipse(sx - 3, sy - 3, 5, 3, -0.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawPines(ctx, px, py, x, y, sway) {
+  drawGrass(ctx, px, py, x, y, sway);
+  const trees = [[-20, 14, 34], [18, 16, 40], [-2, -8, 48]];
+  for (const [ox, oy, s] of trees) {
+    const tx = px + TILE / 2 + ox + (hash(x, y, ox) - 0.5) * 6;
+    const ty = py + TILE / 2 + oy;
+    // Ground shadow, then trunk, then three canopy tiers lit from the left.
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(tx + 4, ty + s * 0.52, s * 0.55, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#4a3220';
+    ctx.fillRect(tx - 3, ty + s * 0.28, 6, s * 0.26);
+    for (let tier = 0; tier < 3; tier++) {
+      const w = s * (0.62 - tier * 0.15);
+      const topY = ty - s + tier * s * 0.34;
+      const botY = topY + s * 0.52;
+      ctx.fillStyle = tier === 2 ? '#2f7d4f' : '#1e5c38';
+      ctx.beginPath();
+      ctx.moveTo(tx + sway * 0.4, topY);
+      ctx.lineTo(tx - w, botY);
+      ctx.lineTo(tx + w, botY);
       ctx.closePath();
       ctx.fill();
-      ctx.fillStyle = '#ffd23f';
+      ctx.fillStyle = 'rgba(140,230,160,0.35)';
       ctx.beginPath();
-      ctx.moveTo(cx + ox - s * 0.2, py + TILE - 8);
-      ctx.quadraticCurveTo(cx + ox, cy + 8, cx + ox + sway * 0.6, py + TILE - 14 - s * 0.55);
-      ctx.quadraticCurveTo(cx + ox + s * 0.24, cy + 10, cx + ox + s * 0.2, py + TILE - 8);
+      ctx.moveTo(tx + sway * 0.4, topY);
+      ctx.lineTo(tx - w, botY);
+      ctx.lineTo(tx - w * 0.25, botY);
       ctx.closePath();
       ctx.fill();
     }
-  } else if (code === 'I') {
-    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-    ctx.lineWidth = 3;
+  }
+}
+
+function drawHighland(ctx, px, py, cx, cy) {
+  // Plateau: grassy top, cliff face with strata along the bottom edge.
+  ctx.fillStyle = 'rgba(90,64,34,0.9)';
+  ctx.fillRect(px + 4, py + TILE - 20, TILE - 8, 16);
+  ctx.strokeStyle = 'rgba(60,40,20,0.8)';
+  ctx.lineWidth = 2;
+  for (const oy of [-14, -8]) {
     ctx.beginPath();
-    ctx.moveTo(px + 14, py + 18);
-    ctx.lineTo(cx - 4, cy - 2);
-    ctx.lineTo(px + 22, py + TILE - 16);
-    ctx.moveTo(cx + 6, cy - 12);
-    ctx.lineTo(px + TILE - 16, py + TILE - 22);
+    ctx.moveTo(px + 6, py + TILE + oy);
+    ctx.lineTo(px + TILE - 6, py + TILE + oy + 2);
     ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 22px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('✦', cx + 14, py + 30);
-  } else if (code === 'O') {
-    ctx.fillStyle = '#000000';
+  }
+  ctx.fillStyle = '#8a6b42';
+  ctx.beginPath();
+  ctx.moveTo(px + 6, py + TILE - 18);
+  ctx.lineTo(cx, py + 12);
+  ctx.lineTo(px + TILE - 6, py + TILE - 18);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,233,168,0.35)';
+  ctx.beginPath();
+  ctx.moveTo(cx, py + 12);
+  ctx.lineTo(px + 6, py + TILE - 18);
+  ctx.lineTo(cx - 6, py + TILE - 18);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#f4ecd8';
+  ctx.beginPath();
+  ctx.moveTo(cx - 14, py + 30);
+  ctx.lineTo(cx, py + 12);
+  ctx.lineTo(cx + 14, py + 30);
+  ctx.lineTo(cx + 5, py + 24);
+  ctx.lineTo(cx - 5, py + 28);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#ffe9a8';
+  ctx.font = '900 19px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('▲', cx, py + TILE - 24);
+}
+
+function drawWater(ctx, px, py, cx, cy, x, y, t) {
+  // Dark bank inset, then moving highlight waves and sparkle.
+  ctx.strokeStyle = 'rgba(6,40,56,0.65)';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(px + 3, py + 3, TILE - 6, TILE - 6);
+  ctx.lineCap = 'round';
+  for (const [oy, alpha, width] of [[-20, 0.55, 4], [-2, 0.85, 5], [17, 0.5, 4]]) {
+    ctx.strokeStyle = `rgba(190,240,255,${alpha})`;
+    ctx.lineWidth = width;
     ctx.beginPath();
-    ctx.ellipse(cx, cy + 4, 32, 24, 0, 0, Math.PI * 2);
+    for (let i = 0; i <= 4; i++) {
+      const wx = px + 11 + i * 15;
+      const wy = cy + oy + Math.sin(t * 3 + i * 1.4 + y * 2 + x) * 3;
+      if (i === 0) ctx.moveTo(wx, wy); else ctx.lineTo(wx, wy);
+    }
+    ctx.stroke();
+  }
+  for (let i = 0; i < 3; i++) {
+    const sx = px + 14 + hash(x, y, 50 + i) * 52;
+    const sy = py + 14 + hash(x, y, 60 + i) * 52;
+    const tw = 0.4 + 0.6 * Math.abs(Math.sin(t * 2.4 + hash(x, y, i) * 9));
+    ctx.fillStyle = `rgba(255,255,255,${tw})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 2.4, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#5b6b82';
-    ctx.lineWidth = 4;
+  }
+  // Foam flecks along the top edge where water meets bank.
+  ctx.fillStyle = 'rgba(230,250,255,0.7)';
+  for (let i = 0; i < 4; i++) {
     ctx.beginPath();
-    ctx.ellipse(cx, cy + 4, 32, 24, 0, Math.PI * 1.05, Math.PI * 1.95);
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(120,140,170,0.7)';
-    ctx.lineWidth = 3;
+    ctx.arc(px + 12 + i * 19 + hash(x, y, 70 + i) * 6, py + 8, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawFire(ctx, px, py, cx, cy, x, y, t, sway) {
+  // Charred cracks, a breathing glow, then layered flames.
+  ctx.strokeStyle = 'rgba(20,6,2,0.8)';
+  ctx.lineWidth = 2.5;
+  for (let i = 0; i < 3; i++) {
+    const sx = px + 12 + hash(x, y, 10 + i) * 50;
     ctx.beginPath();
-    ctx.moveTo(px + 8, py + 14);
-    ctx.lineTo(cx - 18, cy - 8);
-    ctx.moveTo(px + TILE - 10, py + TILE - 12);
-    ctx.lineTo(cx + 20, cy + 16);
+    ctx.moveTo(sx, py + TILE - 6);
+    ctx.lineTo(sx + 8 - hash(x, y, i) * 16, py + TILE - 22);
     ctx.stroke();
-  } else if (code === '#') {
-    ctx.fillStyle = '#2b3038';
-    ctx.fillRect(px + 8, py + 16, TILE - 16, TILE - 24);
-    ctx.fillStyle = '#565e6c';
-    ctx.fillRect(px + 8, py + 16, TILE - 16, 12);
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(cx, py + 16);
-    ctx.lineTo(cx, py + TILE - 8);
-    ctx.moveTo(px + 8, cy + 6);
-    ctx.lineTo(px + TILE - 8, cy + 6);
-    ctx.stroke();
-  } else {
-    ctx.strokeStyle = 'rgba(190,255,170,0.35)';
-    ctx.lineWidth = 3;
-    ctx.lineCap = 'round';
-    for (const ox of [-20, 0, 20]) {
+  }
+  const glow = ctx.createRadialGradient(cx, cy + 8, 4, cx, cy + 8, 52);
+  const breathe = 0.34 + Math.sin(t * 6 + x * 2 + y) * 0.08;
+  glow.addColorStop(0, `rgba(255,140,40,${breathe})`);
+  glow.addColorStop(1, 'rgba(255,80,20,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(px - 14, py - 14, TILE + 28, TILE + 28);
+  for (const [ox, s] of [[-21, 36], [1, 52], [22, 32]]) {
+    const flicker = Math.sin(t * 9 + x * 3 + ox * 1.7) * 5;
+    const base = py + TILE - 7;
+    const layers = [
+      ['#e85d04', 1, 0],
+      ['#ff8c1a', 0.72, 4],
+      ['#ffd23f', 0.46, 8],
+      ['#fff3c4', 0.24, 12],
+    ];
+    for (const [color, k, lift] of layers) {
+      ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.moveTo(cx + ox, py + TILE - 14);
-      ctx.quadraticCurveTo(cx + ox + sway, py + TILE - 30, cx + ox + sway * 1.6, py + TILE - 40);
+      ctx.moveTo(cx + ox - s * 0.42 * k, base);
+      ctx.quadraticCurveTo(
+        cx + ox - s * 0.52 * k, cy + 6,
+        cx + ox + sway * k, base - s * k - flicker * k - lift,
+      );
+      ctx.quadraticCurveTo(cx + ox + s * 0.52 * k, cy + 6, cx + ox + s * 0.42 * k, base);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  // Rising embers inside the tile.
+  for (let i = 0; i < 4; i++) {
+    const phase = (t * 0.5 + hash(x, y, 33 + i)) % 1;
+    ctx.fillStyle = `rgba(255,190,80,${0.9 - phase * 0.8})`;
+    ctx.beginPath();
+    ctx.arc(
+      px + 16 + hash(x, y, 44 + i) * 48 + Math.sin(t * 3 + i * 2) * 3,
+      py + TILE - 10 - phase * 58, 2.2, 0, Math.PI * 2,
+    );
+    ctx.fill();
+  }
+}
+
+function drawIce(ctx, px, py, cx, cy, x, y, t) {
+  // Diagonal shine band, branching cracks, frosted rim, sparkles.
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(px, py, TILE, TILE);
+  ctx.clip();
+  const shine = ctx.createLinearGradient(px, py, px + TILE, py + TILE);
+  shine.addColorStop(0.28, 'rgba(255,255,255,0)');
+  shine.addColorStop(0.46, 'rgba(255,255,255,0.5)');
+  shine.addColorStop(0.62, 'rgba(255,255,255,0)');
+  ctx.fillStyle = shine;
+  ctx.fillRect(px, py, TILE, TILE);
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(70,130,165,0.75)';
+  ctx.lineWidth = 2.5;
+  ctx.lineCap = 'round';
+  const crack = (sx, sy, len, ang) => {
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    let cxp = sx;
+    let cyp = sy;
+    for (let i = 0; i < 3; i++) {
+      cxp += Math.cos(ang + (hash(x, y, i + sx) - 0.5)) * len / 3;
+      cyp += Math.sin(ang + (hash(x, y, i + sy) - 0.5)) * len / 3;
+      ctx.lineTo(cxp, cyp);
+    }
+    ctx.stroke();
+  };
+  crack(px + 14, py + 16, 44, 0.7);
+  crack(px + TILE - 12, py + TILE - 14, 40, -2.4);
+  crack(cx, cy, 30, 2.8);
+  ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(px + 3, py + 3, TILE - 6, TILE - 6);
+  for (let i = 0; i < 2; i++) {
+    const sx = px + 18 + hash(x, y, 21 + i) * 44;
+    const sy = py + 16 + hash(x, y, 25 + i) * 30;
+    const tw = 0.5 + 0.5 * Math.sin(t * 3 + i * 2.4 + x);
+    ctx.fillStyle = `rgba(255,255,255,${0.45 + tw * 0.55})`;
+    ctx.font = 'bold 17px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('✦', sx, sy);
+  }
+}
+
+function drawChasm(ctx, px, py, cx, cy, x, y, t) {
+  // Rim rock ring, strata walls falling away, black depth, drifting fog.
+  ctx.fillStyle = '#3d4353';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 3, 37, 29, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#59637a';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, 37, 29, 0, Math.PI * 1.02, Math.PI * 1.98);
+  ctx.lineTo(cx + 37, cy + 3);
+  ctx.ellipse(cx, cy + 3, 37, 29, 0, 0, Math.PI, true);
+  ctx.closePath();
+  ctx.fill();
+  const depth = ctx.createRadialGradient(cx, cy - 4, 4, cx, cy + 6, 34);
+  depth.addColorStop(0, '#000000');
+  depth.addColorStop(0.72, '#05080f');
+  depth.addColorStop(1, '#1a2338');
+  ctx.fillStyle = depth;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 3, 31, 23, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(110,128,160,0.55)';
+  ctx.lineWidth = 2.5;
+  for (const [rx, ry] of [[27, 19], [21, 14]]) {
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 3, rx, ry, 0, Math.PI * 0.15, Math.PI * 0.85);
+    ctx.stroke();
+  }
+  // Rim cracks and a slow fog wisp over the mouth.
+  ctx.strokeStyle = 'rgba(140,155,185,0.7)';
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(px + 7, py + 13);
+  ctx.lineTo(cx - 20, cy - 10);
+  ctx.moveTo(px + TILE - 9, py + TILE - 11);
+  ctx.lineTo(cx + 22, cy + 17);
+  ctx.stroke();
+  const fogX = Math.sin(t * 0.7 + x * 1.3 + y) * 7;
+  ctx.fillStyle = 'rgba(180,200,230,0.13)';
+  ctx.beginPath();
+  ctx.ellipse(cx + fogX, cy - 6, 26, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawWall(ctx, px, py, cx, cy, x, y) {
+  // A 3D basalt block: lit top face, brick front, moss, cast shadow.
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(cx + 4, py + TILE - 7, 34, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const bx = px + 7;
+  const by = py + 18;
+  const bw = TILE - 14;
+  const bh = TILE - 26;
+  ctx.fillStyle = '#31363f';
+  ctx.fillRect(bx, by, bw, bh);
+  // Brick courses with staggered joints.
+  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+  ctx.lineWidth = 2.5;
+  for (let row = 1; row < 3; row++) {
+    ctx.beginPath();
+    ctx.moveTo(bx, by + (bh / 3) * row);
+    ctx.lineTo(bx + bw, by + (bh / 3) * row);
+    ctx.stroke();
+  }
+  for (let row = 0; row < 3; row++) {
+    const joints = row % 2 ? [0.5] : [0.28, 0.72];
+    for (const j of joints) {
+      ctx.beginPath();
+      ctx.moveTo(bx + bw * j, by + (bh / 3) * row);
+      ctx.lineTo(bx + bw * j, by + (bh / 3) * (row + 1));
       ctx.stroke();
     }
+  }
+  // Top face in perspective, catching the warm light.
+  ctx.fillStyle = '#6b7488';
+  ctx.beginPath();
+  ctx.moveTo(bx, by);
+  ctx.lineTo(bx + 9, by - 11);
+  ctx.lineTo(bx + bw + 9, by - 11);
+  ctx.lineTo(bx + bw, by);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#4a5163';
+  ctx.beginPath();
+  ctx.moveTo(bx + bw, by);
+  ctx.lineTo(bx + bw + 9, by - 11);
+  ctx.lineTo(bx + bw + 9, by + bh - 11);
+  ctx.lineTo(bx + bw, by + bh);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(10,12,18,0.8)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(bx, by, bw, bh);
+  // Moss creeping up one corner.
+  ctx.fillStyle = 'rgba(90,170,90,0.5)';
+  for (let i = 0; i < 4; i++) {
+    ctx.beginPath();
+    ctx.arc(bx + 5 + hash(x, y, i) * 14, by + bh - 5 - hash(x, y, i + 8) * 16, 4, 0, Math.PI * 2);
+    ctx.fill();
   }
 }
 
@@ -175,12 +445,12 @@ function drawRangeOverlays(ctx, state, view) {
     for (const tile of view.moveTiles) {
       const px = BOARD_X + tile.x * TILE;
       const py = BOARD_Y + tile.y * TILE;
-      ctx.fillStyle = `rgba(56,150,255,${0.34 + pulse * 0.22})`;
+      ctx.fillStyle = `rgba(56,150,255,${0.17 + pulse * 0.11})`;
       ctx.fillRect(px + 3, py + 3, TILE - 6, TILE - 6);
-      ctx.strokeStyle = 'rgba(140,205,255,0.85)';
+      ctx.strokeStyle = 'rgba(150,210,255,0.8)';
       ctx.lineWidth = 3;
       ctx.strokeRect(px + 4, py + 4, TILE - 8, TILE - 8);
-      ctx.fillStyle = 'rgba(210,235,255,0.95)';
+      ctx.fillStyle = 'rgba(220,240,255,0.95)';
       ctx.beginPath();
       ctx.arc(px + TILE / 2, py + TILE / 2, 6, 0, Math.PI * 2);
       ctx.fill();
@@ -190,11 +460,11 @@ function drawRangeOverlays(ctx, state, view) {
     for (const tile of view.attackTiles) {
       const px = BOARD_X + tile.x * TILE;
       const py = BOARD_Y + tile.y * TILE;
-      ctx.strokeStyle = `rgba(255,64,64,${pulse + 0.35})`;
+      ctx.fillStyle = 'rgba(255,64,64,0.15)';
+      ctx.fillRect(px + 3, py + 3, TILE - 6, TILE - 6);
+      ctx.strokeStyle = `rgba(255,70,70,${pulse + 0.4})`;
       ctx.lineWidth = 5;
       ctx.strokeRect(px + 5, py + 5, TILE - 10, TILE - 10);
-      ctx.fillStyle = 'rgba(255,64,64,0.16)';
-      ctx.fillRect(px + 3, py + 3, TILE - 6, TILE - 6);
     }
   }
   if (view.abilityTiles) {
@@ -230,55 +500,134 @@ function drawRangeOverlays(ctx, state, view) {
   }
 }
 
-// The fat amber arrow from the hovered target to where the shove lands —
-// the single most important read on the cover frame.
-function drawShoveArrow(ctx, state, view) {
+// The fat amber arrow of the shove plan, drawn over the units: it starts
+// at the primary target, spears through every body the chain dominoes,
+// and lands on the final tile. CHAIN xN rides the middle; the terrain
+// payoff (FIRE +6 / CHASM +12) caps the end. The cover-frame read.
+export function drawShoveArrow(ctx, state, view) {
   if (!view.preview || !view.previewTarget) return;
   const { shove } = view.preview;
-  const from = view.previewTarget;
-  if (shove.endX === from.x && shove.endY === from.y && !shove.notes.length) return;
-  const x1 = BOARD_X + from.x * TILE + TILE / 2;
-  const y1 = BOARD_Y + from.y * TILE + TILE / 2;
-  const x2 = BOARD_X + shove.endX * TILE + TILE / 2;
-  const y2 = BOARD_Y + shove.endY * TILE + TILE / 2;
-  ctx.save();
-  ctx.strokeStyle = '#ffb703';
-  ctx.fillStyle = '#ffb703';
-  ctx.lineWidth = 11;
-  ctx.lineCap = 'round';
-  ctx.shadowColor = 'rgba(0,0,0,0.7)';
-  ctx.shadowBlur = 6;
-  ctx.beginPath();
-  ctx.moveTo(x1, y1 - 34);
-  ctx.lineTo(x2, y2 - 34);
-  ctx.stroke();
-  const angle = Math.atan2(y2 - y1, x2 - x1);
-  ctx.beginPath();
-  ctx.moveTo(x2 + Math.cos(angle) * 22, y2 - 34 + Math.sin(angle) * 22);
-  ctx.lineTo(x2 + Math.cos(angle + 2.55) * 24, y2 - 34 + Math.sin(angle + 2.55) * 24);
-  ctx.lineTo(x2 + Math.cos(angle - 2.55) * 24, y2 - 34 + Math.sin(angle - 2.55) * 24);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-  if (shove.notes.length) {
-    ctx.save();
-    ctx.font = '900 25px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    const label = shove.notes[0]
-      .replace('INTO THE FIRE', 'FIRE')
-      .replace('CHASM FALL', 'CHASM')
-      .replace('SOAKED: next hit +4', 'SOAKED +4');
-    const w = ctx.measureText(label).width + 26;
-    const lx = Math.max(BOARD_X + w / 2, Math.min(BOARD_X + COLS * TILE - w / 2, x2));
-    const ly = Math.max(BOARD_Y + 22, y2 - 74);
-    ctx.fillStyle = 'rgba(120,20,0,0.92)';
+  const segs = shove.segments;
+  const moved = segs.some((s) => s.endX !== s.fromX || s.endY !== s.fromY);
+  if (!moved && !shove.notes.length) return;
+  const center = (tx, ty) => ({
+    x: BOARD_X + tx * TILE + TILE / 2,
+    y: BOARD_Y + ty * TILE + TILE / 2 - 44,
+  });
+  const points = segs.map((s) => center(s.fromX, s.fromY));
+  const last = segs[segs.length - 1];
+  points.push(center(last.endX, last.endY));
+  const pulse = 0.88 + Math.sin(state.time * 5) * 0.12;
+
+  // Landing rings under every body the chain moves.
+  for (const seg of segs) {
+    const ex = BOARD_X + seg.endX * TILE + TILE / 2;
+    const ey = BOARD_Y + seg.endY * TILE + TILE / 2 + 30;
+    ctx.strokeStyle = 'rgba(255,183,3,0.95)';
+    ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.roundRect(lx - w / 2, ly - 21, w, 36, 10);
+    ctx.ellipse(ex, ey, 32, 12, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  ctx.save();
+  ctx.globalAlpha = pulse;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  // Dark under-stroke so the arrow pops off any terrain.
+  for (const [color, width] of [['rgba(40,16,0,0.9)', 19], ['#ffb703', 11]]) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    points.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.stroke();
+  }
+  // Chevron at each domino joint, big head at the landing tile.
+  const dir = shove.dir;
+  const angle = Math.atan2(dir.dy, dir.dx);
+  ctx.fillStyle = '#ffb703';
+  ctx.strokeStyle = 'rgba(40,16,0,0.9)';
+  ctx.lineWidth = 3;
+  points.slice(1).forEach((p, i) => {
+    const isLast = i === points.length - 2;
+    const size = isLast ? 30 : 21;
+    ctx.beginPath();
+    ctx.moveTo(p.x + Math.cos(angle) * size * 0.8, p.y + Math.sin(angle) * size * 0.8);
+    ctx.lineTo(p.x + Math.cos(angle + 2.5) * size, p.y + Math.sin(angle + 2.5) * size);
+    ctx.lineTo(p.x + Math.cos(angle - 2.5) * size, p.y + Math.sin(angle - 2.5) * size);
+    ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = '#ffe9a8';
-    ctx.fillText(label, lx, ly + 5);
-    ctx.restore();
+    ctx.stroke();
+  });
+  ctx.restore();
+
+  // Labels: CHAIN xN mid-arrow, terrain payoff at the end.
+  const payoff = shove.notes.find((n) => /FIRE|CHASM|CRUSH|ICE/.test(n));
+  if (shove.chain >= 2) {
+    const mid = points[Math.floor(points.length / 2)];
+    drawPill(ctx, `⛓ CHAIN ×${shove.chain}`, mid.x - 18, mid.y - 62, '#ffb703', '#2a1500', 27);
+  }
+  if (payoff) {
+    const label = payoff
+      .replace('INTO THE FIRE', 'FIRE')
+      .replace('CHASM FALL', 'CHASM');
+    const end = points[points.length - 1];
+    drawPill(ctx, label, end.x, end.y - 38, 'rgba(140,24,0,0.95)', '#ffe9a8', 24);
   }
 }
 
-export { key };
+function drawPill(ctx, label, cx, cy, bg, fg, fontSize) {
+  ctx.save();
+  ctx.font = `900 ${fontSize}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  const w = ctx.measureText(label).width + 30;
+  const lx = Math.max(BOARD_X + w / 2, Math.min(BOARD_X + COLS * TILE - w / 2, cx));
+  const ly = Math.max(BOARD_Y + 24, cy);
+  ctx.fillStyle = bg;
+  ctx.strokeStyle = 'rgba(20,8,0,0.85)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(lx - w / 2, ly - fontSize * 0.85, w, fontSize * 1.45, 11);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = fg;
+  ctx.fillText(label, lx, ly + fontSize * 0.28);
+  ctx.restore();
+}
+
+// Full-screen mood pass, drawn over board and units, under the HUD:
+// warm glow over the battlefield, vignette at the edges, and embers
+// drifting up through the frame. This is what makes a screenshot feel
+// like a place instead of a diagram.
+export function drawAtmosphere(ctx, state) {
+  const t = state.time;
+  const glow = ctx.createRadialGradient(
+    BOARD_X + (COLS * TILE) / 2, BOARD_Y + (ROWS * TILE) / 2, 60,
+    BOARD_X + (COLS * TILE) / 2, BOARD_Y + (ROWS * TILE) / 2, 560,
+  );
+  glow.addColorStop(0, 'rgba(255,150,60,0.10)');
+  glow.addColorStop(1, 'rgba(255,120,40,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+
+  for (let i = 0; i < 44; i++) {
+    const speed = 0.014 + hash(i, 7, 1) * 0.02;
+    const phase = (hash(i, 7, 2) + t * speed) % 1;
+    const ex = BOARD_X + hash(i, 7, 3) * COLS * TILE + Math.sin(t * 1.4 + i * 1.7) * 14;
+    const ey = BOARD_Y + ROWS * TILE - phase * (ROWS * TILE + 40);
+    const alpha = Math.sin(phase * Math.PI) * (0.35 + hash(i, 7, 4) * 0.5);
+    ctx.fillStyle = `rgba(255,${150 + Math.floor(hash(i, 7, 5) * 70)},60,${alpha})`;
+    ctx.beginPath();
+    ctx.arc(ex, ey, 1.6 + hash(i, 7, 6) * 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const vignette = ctx.createRadialGradient(
+    VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.42,
+    VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.98,
+  );
+  vignette.addColorStop(0, 'rgba(4,6,12,0)');
+  vignette.addColorStop(1, 'rgba(4,6,12,0.46)');
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+}

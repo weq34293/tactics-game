@@ -1,7 +1,8 @@
 // Cinderward Tactics — boot, state and the turn engine. Heroes and foes act
 // in initiative order; a hero activation is move-then-strike in any order,
-// every strike shoves, and the ground (fire, ford, ice, chasm, wall) does
-// the real damage. Clear three maps; the Warden waits on the third.
+// every strike shoves, a shoved body crashes into the next body and
+// CHAIN SHOVES it onward, and the ground (fire, ford, ice, chasm, wall)
+// does the real damage. Clear three maps; the Warden waits on the third.
 //
 // ?seed=N fixes the dice. ?shot=cover|chain|boss|victory stages a real
 // mid-battle frame for screenshots and sets window.__shotReady.
@@ -13,11 +14,11 @@ import {
   terrainAt, unitAt,
 } from './board.js';
 import {
-  applyDamage, igniteTile, previewStrike, pushFloat, resolveStrike,
-  simulateShove, spawnBurst, spreadFire,
+  applyDamage, applyShoveSegments, igniteTile, previewStrike, pushFloat,
+  resolveStrike, simulateShove, spawnBurst, spreadFire,
 } from './combat.js';
 import { planEnemyActivation } from './enemy-ai.js';
-import { drawBoard } from './render-board.js';
+import { drawAtmosphere, drawBoard, drawShoveArrow } from './render-board.js';
 import { drawUnits } from './render-units.js';
 import { BUTTONS, drawBackdrop, drawHud } from './render-hud.js';
 import { createInput, fitCanvas } from './input.js';
@@ -311,16 +312,10 @@ function useAbility(tile) {
       .filter((foe) => canAttackFrom(state, unit, unit.x, unit.y, foe));
     if (!foes.length) return false;
     for (const foe of foes) {
+      if (foe.hp <= 0) continue;
       applyDamage(state, foe, 4, 'RAIN -4', '#7ee787');
-      const shove = simulateShove(state, unit, foe, 1);
-      if (foe.hp > 0 && (shove.endX !== foe.x || shove.endY !== foe.y)) {
-        foe.slideFrom = { x: foe.x, y: foe.y, t: 0 };
-        foe.x = shove.endX;
-        foe.y = shove.endY;
-        if (shove.hazardDamage > 0) applyDamage(state, foe, shove.hazardDamage, shove.notes[0], '#ff8c42');
-        if (shove.status === 'burning') foe.burning = 2;
-        if (shove.status === 'soaked') foe.soaked = true;
-      }
+      // Arrow Rain shoves chain too: pinned foes domino into each other.
+      applyShoveSegments(state, simulateShove(state, unit, foe, 1));
     }
     state.banner = { text: 'ARROW RAIN!', sub: 'Every foe in range, shoved a step.', until: state.time + 1.2 };
     sfx.strike();
@@ -563,6 +558,14 @@ const game = {
   setActive,
   addFloat: (x, y, text, color) => pushFloat(state, { x, y }, text, color),
   burst: (x, y, color, n) => spawnBurst(state, { x, y }, color, n),
+  // Screenshot staging resolves a real strike through the same code path
+  // as a click, so the action frame shows true post-chain state.
+  strike: (attackerCls, targetCls) => {
+    const attacker = unitByClass(attackerCls);
+    const target = unitByClass(targetCls);
+    if (!attacker || !target) return null;
+    return resolveStrike(state, attacker, target, { guaranteed: true });
+  },
   actions: { heroMove, heroStrike, useAbility, endActivation, confirmTile },
   activeUnit,
 };
@@ -596,6 +599,8 @@ function frame(now) {
   drawBackdrop(ctx);
   drawBoard(ctx, state, view);
   drawUnits(ctx, state, view);
+  drawShoveArrow(ctx, state, view);
+  drawAtmosphere(ctx, state);
   drawHud(ctx, state, view);
   painted++;
   if (shotName && painted >= 3) window.__shotReady = true;

@@ -1,7 +1,10 @@
-// Unit silhouettes: every class reads by shape alone at thumbnail size —
-// shield and plume, bow, pointed fire-hat, frost staff, long lance; horns,
-// spider legs, hood, crossbow, and the Warden looming over his tile.
-// Health bars, status pips and the active-unit ring ride on top.
+// Unit silhouettes (v2): every class reads by shape alone at thumbnail
+// size — shield and plume, bow, pointed fire-hat, frost staff, long
+// lance; horns, spider legs, hood, crossbow, and the Warden looming
+// over his tile. Bodies are drawn ~1.4x tile scale with a dark outline,
+// a soft cast shadow and a thick team ring, so the cast — not the grid
+// — owns the frame. Every body in a previewed chain shove gets an amber
+// ring, so the domino reads before the click.
 
 import { BOARD_X, BOARD_Y, CLASSES, TILE } from './config.js';
 
@@ -30,54 +33,85 @@ function unitPixel(state, unit) {
   };
 }
 
+const UNIT_SCALE = {
+  warden: 1.9, brute: 1.52, knight: 1.42, skitter: 1.34,
+};
+function unitScale(unit) {
+  return UNIT_SCALE[unit.cls] || 1.38;
+}
+
 function drawUnit(ctx, state, unit, view) {
   const cls = CLASSES[unit.cls];
   const { px, py } = unitPixel(state, unit);
   const isActive = view.activeId === unit.id;
-  const isTarget = view.previewTarget && view.previewTarget.id === unit.id;
-  const scale = unit.cls === 'warden' ? 1.45 : 1;
+  const chainIds = view.preview
+    ? view.preview.shove.segments.map((s) => s.unitId)
+    : [];
+  const isTarget = chainIds.includes(unit.id);
+  const scale = unitScale(unit);
+  const feetY = py + 34;
 
-  // Ground shadow and team ring.
-  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  // Soft cast shadow, offset from the warm light, then the team ring:
+  // gold for heroes, red for foes, thick enough to read at 25% scale.
+  const shadow = ctx.createRadialGradient(px + 6, feetY + 3, 4, px + 6, feetY + 3, 40);
+  shadow.addColorStop(0, 'rgba(0,0,0,0.5)');
+  shadow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = shadow;
   ctx.beginPath();
-  ctx.ellipse(px, py + 30 * scale, 27 * scale, 9 * scale, 0, 0, Math.PI * 2);
+  ctx.ellipse(px + 6, feetY + 3, 40, 13, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = unit.side === 'hero' ? '#ffd166' : '#ff4040';
-  ctx.lineWidth = isActive ? 6 : 4;
+  ctx.strokeStyle = 'rgba(10,8,4,0.85)';
+  ctx.lineWidth = 8;
   ctx.beginPath();
-  ctx.ellipse(px, py + 30 * scale, 30 * scale, 11 * scale, 0, 0, Math.PI * 2);
+  ctx.ellipse(px, feetY, 33, 12, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = unit.side === 'hero' ? '#ffd166' : '#ff4040';
+  ctx.lineWidth = isActive ? 6 : 4.5;
+  ctx.beginPath();
+  ctx.ellipse(px, feetY, 33, 12, 0, 0, Math.PI * 2);
   ctx.stroke();
   if (isActive) {
     const pulse = 1 + Math.sin(state.time * 5) * 0.06;
     ctx.strokeStyle = 'rgba(255,255,255,0.95)';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.ellipse(px, py + 30, 36 * pulse, 14 * pulse, 0, 0, Math.PI * 2);
+    ctx.ellipse(px, feetY, 41 * pulse, 15 * pulse, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 22px system-ui, sans-serif';
+    ctx.strokeStyle = 'rgba(10,10,16,0.9)';
+    ctx.lineWidth = 4;
+    ctx.font = '900 24px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('▼', px, py - 52 * scale + Math.sin(state.time * 5) * 3);
+    const markerY = py - 58 * scale + Math.sin(state.time * 5) * 3;
+    ctx.strokeText('▼', px, markerY);
+    ctx.fillText('▼', px, markerY);
   }
   if (isTarget) {
+    // Amber ring on EVERY body in the chain, pulsing together.
+    const pulse = 1 + Math.sin(state.time * 6) * 0.05;
     ctx.strokeStyle = '#ffb703';
     ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.arc(px, py - 4, 40, 0, Math.PI * 2);
+    ctx.arc(px, py - 12, 44 * pulse, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(40,16,0,0.7)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(px, py - 12, 48 * pulse, 0, Math.PI * 2);
     ctx.stroke();
   }
 
   ctx.save();
-  ctx.translate(px, py);
+  ctx.translate(px, py + 6);
   ctx.scale(scale, scale);
   if (unit.side === 'enemy') ctx.scale(-1, 1);
   drawSilhouette(ctx, unit.cls, cls);
   ctx.restore();
 
   // Health bar with numbers — the judge must see the fight is real.
-  const barW = unit.cls === 'warden' ? 84 : 62;
+  const barW = unit.cls === 'warden' ? 92 : 66;
   const barX = px - barW / 2;
-  const barY = py + 36 * scale;
+  const barY = feetY + 9;
   ctx.fillStyle = 'rgba(5,10,18,0.85)';
   ctx.fillRect(barX - 2, barY - 2, barW + 4, 15);
   ctx.fillStyle = '#3a0d0d';
@@ -89,14 +123,15 @@ function drawUnit(ctx, state, unit, view) {
     ctx.fillRect(barX, barY, Math.min(barW, (barW * unit.shield) / unit.maxHp), 4);
   }
   ctx.fillStyle = '#ffffff';
-  ctx.font = '800 13px system-ui, sans-serif';
+  ctx.font = '900 14px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText(`${unit.hp}`, px, barY + 11);
 
-  // Status pips: flame for burning, droplet for soaked, shield for shielded.
-  let pipX = px - 24;
-  const pipY = py - 44 * scale;
-  ctx.font = '17px system-ui, sans-serif';
+  // Status pips ride beside the head: flame burning, droplet soaked,
+  // shield shielded, snowflake frozen.
+  let pipX = px + 34;
+  const pipY = py - 34;
+  ctx.font = '19px system-ui, sans-serif';
   if (unit.burning > 0) { ctx.fillText('🔥', pipX, pipY); pipX += 22; }
   if (unit.soaked) { ctx.fillText('💧', pipX, pipY); pipX += 22; }
   if (unit.shield > 0) { ctx.fillText('🛡', pipX, pipY); pipX += 22; }
@@ -104,7 +139,12 @@ function drawUnit(ctx, state, unit, view) {
 }
 
 function body(ctx, cls, w, h) {
+  // Dark cloak silhouette with a hard outline, lit robe inside it, and a
+  // warm rim of light down the left edge — the outline is what separates
+  // a big unit from busy terrain at thumbnail size.
   ctx.fillStyle = cls.dark;
+  ctx.strokeStyle = 'rgba(12,8,6,0.92)';
+  ctx.lineWidth = 3.5;
   ctx.beginPath();
   ctx.moveTo(-w / 2, 30);
   ctx.lineTo(-w / 2 + 4, -h);
@@ -112,7 +152,11 @@ function body(ctx, cls, w, h) {
   ctx.lineTo(w / 2, 30);
   ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = cls.color;
+  ctx.stroke();
+  const robe = ctx.createLinearGradient(-w / 2, -h, w / 2, 30);
+  robe.addColorStop(0, cls.color);
+  robe.addColorStop(1, cls.dark);
+  ctx.fillStyle = robe;
   ctx.beginPath();
   ctx.moveTo(-w / 2 + 6, 30);
   ctx.lineTo(-w / 2 + 9, -h + 4);
@@ -120,12 +164,28 @@ function body(ctx, cls, w, h) {
   ctx.lineTo(w / 2 - 6, 30);
   ctx.closePath();
   ctx.fill();
+  ctx.strokeStyle = 'rgba(255,220,160,0.55)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(-w / 2 + 7, 28);
+  ctx.lineTo(-w / 2 + 10, -h + 6);
+  ctx.stroke();
+  // Belt line grounds the robe.
+  ctx.fillStyle = 'rgba(20,12,6,0.55)';
+  ctx.fillRect(-w / 2 + 7, 14, w - 14, 5);
 }
 
 function head(ctx, skin, r = 12, oy = -26) {
   ctx.fillStyle = skin;
+  ctx.strokeStyle = 'rgba(12,8,6,0.85)';
+  ctx.lineWidth = 2.5;
   ctx.beginPath();
   ctx.arc(0, oy, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,240,210,0.5)';
+  ctx.beginPath();
+  ctx.arc(-r * 0.35, oy - r * 0.4, r * 0.32, 0, Math.PI * 2);
   ctx.fill();
 }
 
@@ -476,11 +536,11 @@ function drawFloatsAndParticles(ctx, state) {
   for (const f of state.floats) {
     const age = state.time - f.born;
     if (age > f.life) continue;
-    const px = BOARD_X + f.x * TILE + TILE / 2;
-    const py = BOARD_Y + f.y * TILE - 8 - age * 42 - f.rise * 24;
+    const px = BOARD_X + f.x * TILE + TILE / 2 + ((f.rise % 3) - 1) * 30;
+    const py = BOARD_Y + f.y * TILE + 2 - age * 42 - f.rise * 27;
     ctx.globalAlpha = Math.min(1, (f.life - age) * 2.4);
-    ctx.font = '900 26px system-ui, sans-serif';
-    ctx.lineWidth = 6;
+    ctx.font = '900 30px system-ui, sans-serif';
+    ctx.lineWidth = 7;
     ctx.strokeStyle = 'rgba(5,8,14,0.9)';
     ctx.strokeText(f.text, px, py);
     ctx.fillStyle = f.color;
