@@ -19,6 +19,13 @@ export function unitAt(state, x, y) {
   return state.units.find((u) => u.hp > 0 && u.x === x && u.y === y) || null;
 }
 
+// Powder kegs are physical bodies: they occupy their tile, block movement
+// for both sides, and wait for someone to be shoved into them (combat.js
+// owns the detonation).
+export function kegAt(state, x, y) {
+  return (state.kegs || []).find((k) => k.x === x && k.y === y) || null;
+}
+
 export function livingUnits(state, side) {
   return state.units.filter((u) => u.hp > 0 && (!side || u.side === side));
 }
@@ -42,6 +49,7 @@ export function moveRange(state, unit) {
       if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
       const groundCost = TERRAIN[terrainAt(state, nx, ny)].moveCost;
       if (groundCost >= 99) continue;
+      if (kegAt(state, nx, ny)) continue;
       // Terraces are real: climbing a level costs an extra move point,
       // descending is free — take the ridge, then shove them off it.
       const climb = Math.max(0, tileElevation(state, nx, ny) - tileElevation(state, cur.x, cur.y));
@@ -78,7 +86,7 @@ export function pathTo(range, unit, tx, ty) {
 }
 
 // Attack ring from a position: tiles between rangeMin and rangeMax away.
-// Standing on a terrace top (elevation 2+) stretches the far edge by one.
+// Standing on highland stretches the far edge by one.
 export function attackRangeFrom(state, unit, fromX, fromY) {
   const cls = CLASSES[unit.cls];
   const bonus = tileElevation(state, fromX, fromY) >= 2 && cls.rangeMax > 1 ? 1 : 0;

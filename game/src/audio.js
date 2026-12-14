@@ -48,6 +48,11 @@ export const sfx = {
   miss() { tone(900, 0.14, 'sine', 0.05, 500); },
   heal() { tone(523, 0.25, 'sine', 0.09); setTimeout(() => tone(784, 0.3, 'sine', 0.09), 90); },
   ignite() { tone(200, 0.35, 'sawtooth', 0.1, 900); },
+  explosion() {
+    tone(160, 0.55, 'sawtooth', 0.2, 32);
+    tone(70, 0.7, 'sine', 0.24, 28);
+    tone(900, 0.18, 'square', 0.07, 120);
+  },
   enemyTurn() { tone(98, 0.3, 'sine', 0.16, 65); },
   heroTurn() { tone(587, 0.14, 'triangle', 0.09); },
   victory() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.35, 'triangle', 0.11), i * 130)); },

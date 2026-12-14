@@ -2,7 +2,8 @@
 // a real mid-battle state built through the game's own loaders — worn
 // health bars, burning foes, a live preview, one frame resolved through
 // the actual strike code — never a mock-up. The set tells one story:
-// cover previews the CHAIN x3 terrace domino (43 damage, 3 down), frame
+// cover previews the CHAIN x3 terrace domino into twin powder kegs
+// (KEG x2, CHAIN x4, 59 damage), frame
 // two lands a chain on black ice, frame three shoves the Warden off his
 // crown into the chasm, frame four is the payoff. Enemy INTENT arrows
 // and pills are live in every frame, computed by the real planner.
@@ -29,9 +30,11 @@ function setElevations(state, rows) {
 
 // COVER: Bram stands on the terrace top (elevation 2) and is about to
 // shove the Ash Brute into the Skitter into the Stinger — CHAIN x3. The
-// domino falls off the terrace edge (DROP +4 each) into the wildfire:
-// 11 hit (HIGH GROUND +3) + 32 chain = 43 total, all three foes down,
-// exact preview on the card, fat arrow through all three bodies, and
+// domino falls off the terrace edge through the wildfire into twin
+// powder kegs that chain-detonate and blast a fourth foe into the
+// chain: 11 hit (HIGH GROUND +3) + 34 chain + 14 keg = 59 total,
+// exact preview on the
+// card, blast radius lit, fat arrow through all three bodies, and
 // every surviving foe's INTENT telegraphed in red.
 function stageCover(game) {
   const { state } = game;
@@ -74,6 +77,9 @@ function stageCover(game) {
   skitters[1].x = 8; skitters[1].y = 6; skitters[1].hp = 9; skitters[1].burning = 2;
   place(game, 'stinger', 6, 3, 13);
   place(game, 'hexer', 9, 4, 17);
+  state.kegs = [
+    { id: 100, x: 8, y: 3 }, { id: 101, x: 8, y: 4 }, { id: 102, x: 6, y: 1 },
+  ];
   game.setActive('knight');
   state.hover = { x: 4, y: 3 };
   state.cursor = { x: 4, y: 3 };
@@ -90,6 +96,7 @@ function stageCover(game) {
 function stageIceChain(game) {
   const { state } = game;
   game.loadLevel(1);
+  state.kegs = [{ id: 100, x: 8, y: 5 }, { id: 101, x: 2, y: 6 }];
   state.round = 3;
   state.kills = 1;
   // The ford froze solid this round: ice runs right up to a chasm lip

@@ -2,10 +2,12 @@
 // in initiative order; a hero activation is move-then-strike in any order,
 // every strike shoves, a shoved body crashes into the next body and
 // CHAIN SHOVES it onward, and the ground (fire, ford, ice, chasm, wall)
-// does the real damage. v3: the battlefield is terraced — strike downhill
-// for HIGH GROUND damage, shove foes off terrace edges for DROP damage —
-// and every foe telegraphs its INTENT, which the AI then executes as
-// shown. Clear three maps; the Warden waits on the third.
+// does the real damage. v3 adds POWDER KEGS (slam a foe into a barrel or
+// shoot it; the blast shoves everyone within a tile, chain-detonating
+// neighbouring kegs), TERRACED HEIGHT (strike downhill for HIGH GROUND
+// damage, shove foes off edges for DROP damage) and telegraphed enemy
+// INTENT the AI executes as shown — all previewed exactly, friendly
+// fire included. Clear three maps; the Warden waits on the third.
 //
 // ?seed=N fixes the dice. ?shot=cover|chain|boss|victory stages a real
 // mid-battle frame for screenshots and sets window.__shotReady.
@@ -13,15 +15,16 @@
 import { CLASSES, COLS, ROWS, VIEW_H, VIEW_W, createRandom, tileAtPixel } from './config.js';
 import { LEVELS } from './levels.js';
 import {
-  attackRangeFrom, buildTurnQueue, canAttackFrom, livingUnits, moveRange,
-  terrainAt, unitAt,
+  attackRangeFrom, buildTurnQueue, canAttackFrom, kegAt, livingUnits,
+  moveRange, terrainAt, unitAt,
 } from './board.js';
 import {
-  applyDamage, applyShoveSegments, igniteTile, previewStrike, pushFloat,
-  resolveStrike, simulateShove, spawnBurst, spreadFire,
+  applyDamage, applyShoveSegments, igniteTile, previewKegStrike,
+  previewStrike, pushFloat, resolveKegStrike, resolveStrike,
+  simulateExplosion, simulateShove, spawnBurst, spreadFire,
 } from './combat.js';
 import { computeIntents, planEnemyActivation } from './enemy-ai.js';
-import { drawAtmosphere, drawBoard, drawShoveArrow } from './render-board.js';
+import { drawAtmosphere, drawBoard, drawEffects, drawKegs, drawShoveArrow } from './render-board.js';
 import { drawUnits } from './render-units.js';
 import { BUTTONS, drawBackdrop, drawHud } from './render-hud.js';
 import { createInput, fitCanvas } from './input.js';
@@ -47,6 +50,10 @@ const state = {
   elevations: [],
   intents: [],
   units: [],
+  kegs: [],
+  explosions: [],
+  scorches: [],
+  stagedPreview: null,
   queue: [],
   queueIndex: 0,
   round: 1,
@@ -90,6 +97,12 @@ function loadLevel(index) {
     ...state.level.heroes.map((spec) => makeUnit('hero', spec)),
     ...state.level.enemies.map((spec) => makeUnit('enemy', spec)),
   ];
+  state.kegs = (state.level.kegs || []).map((spec, i) => ({
+    id: 100 + i, x: spec.x, y: spec.y,
+  }));
+  state.explosions = [];
+  state.scorches = [];
+  state.stagedPreview = null;
   state.round = 1;
   state.queue = buildTurnQueue(state);
   state.queueIndex = 0;
@@ -270,11 +283,26 @@ function heroStrike(target) {
   state.hasActed = true;
   if (result.hit) {
     sfx.strike();
-    if (result.preview.shove.hazardDamage > 0) sfx.hazard();
+    if (result.preview.kegCount > 0) { sfx.explosion(); sfx.hazard(); }
+    else if (result.preview.shove.hazardDamage > 0) sfx.hazard();
     else sfx.shove();
   } else {
     sfx.miss();
   }
+  refreshIntents();
+  if (!checkEnd()) maybeAutoEnd();
+  return true;
+}
+
+// Shooting the barrel is a strike like any other: click a keg in range
+// and the blast chain resolves exactly as the preview promised.
+function heroStrikeKeg(keg) {
+  const unit = activeUnit();
+  if (!unit || unit.side !== 'hero' || state.hasActed || state.phase !== 'hero') return false;
+  if (!keg || !canAttackFrom(state, unit, unit.x, unit.y, keg)) return false;
+  const result = resolveKegStrike(state, unit, keg);
+  state.hasActed = true;
+  if (result.hit) { sfx.explosion(); sfx.hazard(); } else sfx.miss();
   refreshIntents();
   if (!checkEnd()) maybeAutoEnd();
   return true;
@@ -335,13 +363,23 @@ function useAbility(tile) {
       // Arrow Rain shoves chain too: pinned foes domino into each other.
       applyShoveSegments(state, simulateShove(state, unit, foe, 1));
     }
+    // Arrows find the powder too: kegs in range detonate after the rain.
+    const kegsInRange = state.kegs.filter(
+      (keg) => canAttackFrom(state, unit, unit.x, unit.y, keg),
+    );
+    if (kegsInRange.length) {
+      applyShoveSegments(state, simulateExplosion(state, kegsInRange, unit));
+      sfx.explosion();
+    }
     state.banner = { text: 'ARROW RAIN!', sub: 'Every foe in range, shoved a step.', until: state.time + 1.2 };
     sfx.strike();
   } else if (unit.cls === 'pyro') {
     if (!tile) { state.abilityMode = true; return true; }
     const valid = abilityTiles(unit).some((t) => t.x === tile.x && t.y === tile.y);
     if (!valid) return false;
+    const kegsBefore = state.kegs.length;
     igniteTile(state, tile.x, tile.y, 5, 'hero');
+    if (state.kegs.length < kegsBefore) sfx.explosion();
     state.banner = { text: 'IGNITE! 🔥', sub: 'The grass itself is a weapon.', until: state.time + 1.3 };
     sfx.ignite();
   } else if (unit.cls === 'frostmender') {
@@ -378,6 +416,11 @@ function useAbility(tile) {
     if (second && second.side === 'enemy' && second.id !== target.id) {
       applyDamage(state, second, 7, 'PIERCE -7', '#d8b4fe');
     }
+    const kegBehind = kegAt(state, behind.x, behind.y);
+    if (kegBehind) {
+      applyShoveSegments(state, simulateExplosion(state, [kegBehind], unit));
+      sfx.explosion();
+    }
     sfx.strike();
   } else {
     return false;
@@ -396,13 +439,15 @@ function useAbility(tile) {
 function runEnemyActivation(enemy) {
   if (enemy.hp <= 0 || checkEnd()) return;
   // Execute the telegraphed intent exactly as shown; only replan if the
-  // promised target is already down (the telegraph was broken for it).
+  // promised target or keg is already gone (the telegraph was broken).
   const shown = state.intents.find((i) => i.unitId === enemy.id);
   let plan = shown ? shown.plan : null;
   if (plan && plan.type === 'strike') {
     const target = state.units.find((u) => u.id === plan.targetId);
     if (!target || target.hp <= 0) plan = null;
   }
+  if (plan && plan.type === 'keg'
+    && !(state.kegs || []).some((k) => k.id === plan.kegId)) plan = null;
   if (!plan) plan = planEnemyActivation(state, enemy);
   if (plan.type === 'slam') {
     state.banner = { text: 'WARDEN SLAM!', sub: 'Everyone adjacent is shoved.', until: state.time + 1.3 };
@@ -412,7 +457,9 @@ function runEnemyActivation(enemy) {
     return;
   }
   if (plan.type === 'hexfire') {
+    const kegsBefore = state.kegs.length;
     igniteTile(state, plan.x, plan.y, 4, 'enemy');
+    if (state.kegs.length < kegsBefore) sfx.explosion();
     enemy.abilityReadyRound = state.round + 3;
     state.banner = { text: 'HEXFIRE!', sub: 'The hexer sets the grass alight.', until: state.time + 1.2 };
     sfx.ignite();
@@ -431,12 +478,24 @@ function runEnemyActivation(enemy) {
       enemy.burning = 2;
     }
   }
-  if (plan.type === 'strike') {
+  if (plan.type === 'strike' || plan.type === 'keg') {
     schedule(0.65, () => {
-      const target = state.units.find((u) => u.id === plan.targetId && u.hp > 0);
-      if (target && enemy.hp > 0 && canAttackFrom(state, enemy, enemy.x, enemy.y, target)) {
-        const result = resolveStrike(state, enemy, target);
-        if (result.hit) sfx.strike(); else sfx.miss();
+      if (plan.type === 'keg') {
+        // The band shoots the barrel beside your heroes.
+        const keg = state.kegs.find((k) => k.id === plan.kegId);
+        if (keg && enemy.hp > 0 && canAttackFrom(state, enemy, enemy.x, enemy.y, keg)) {
+          const result = resolveKegStrike(state, enemy, keg);
+          if (result.hit) { sfx.explosion(); sfx.hazard(); } else sfx.miss();
+        }
+      } else {
+        const target = state.units.find((u) => u.id === plan.targetId && u.hp > 0);
+        if (target && enemy.hp > 0 && canAttackFrom(state, enemy, enemy.x, enemy.y, target)) {
+          const result = resolveStrike(state, enemy, target);
+          if (result.hit) {
+            sfx.strike();
+            if (result.preview.kegCount > 0) sfx.explosion();
+          } else sfx.miss();
+        }
       }
       schedule(0.95, () => { if (!checkEnd()) endActivation(); });
     });
@@ -478,17 +537,30 @@ function currentView() {
       }
     }
     const focus = state.hover || state.cursor;
-    // (move tiles hide below once a strike preview is up)
     if (focus && !state.hasActed && !state.abilityMode) {
       const target = unitAt(state, focus.x, focus.y);
       if (target && target.side === 'enemy'
         && canAttackFrom(state, active, active.x, active.y, target)) {
         view.previewTarget = target;
         view.preview = previewStrike(state, active, target);
-        // Focus: with a strike previewed, the move-range wash is noise.
-        view.moveTiles = null;
+      } else {
+        const keg = kegAt(state, focus.x, focus.y);
+        if (keg && canAttackFrom(state, active, active.x, active.y, keg)) {
+          view.previewTarget = keg;
+          view.preview = previewKegStrike(state, active, keg);
+        }
       }
     }
+    // Screenshot staging: the cover resolves the strike, then keeps the
+    // exact preview that promised it on the panel — impact frame and
+    // total in one shot.
+    if (state.stagedPreview) {
+      view.preview = state.stagedPreview.preview;
+      view.previewTarget = state.stagedPreview.target;
+      view.impactFrame = true;
+    }
+    // Focus: with a strike previewed, the move-range wash is noise.
+    if (view.preview) view.moveTiles = null;
   }
   return view;
 }
@@ -511,6 +583,8 @@ function confirmTile(tile) {
   }
   const occupant = unitAt(state, tile.x, tile.y);
   if (occupant && occupant.side === 'enemy' && heroStrike(occupant)) return;
+  const keg = kegAt(state, tile.x, tile.y);
+  if (keg && heroStrikeKeg(keg)) return;
   if (heroMove(tile)) return;
   sfx.select();
 }
@@ -597,7 +671,8 @@ const game = {
     if (!attacker || !target) return null;
     return resolveStrike(state, attacker, target, { guaranteed: true });
   },
-  actions: { heroMove, heroStrike, useAbility, endActivation, confirmTile },
+  actions: { heroMove, heroStrike, heroStrikeKeg, useAbility, endActivation, confirmTile },
+  previewStrike: (a, t) => previewStrike(state, a, t),
   refreshIntents,
   activeUnit,
 };
@@ -627,11 +702,14 @@ function frame(now) {
   for (const timer of due) timer.fn();
   state.floats = state.floats.filter((f) => state.time - f.born < f.life);
   state.particles = state.particles.filter((p) => state.time - p.born < p.life);
+  state.explosions = state.explosions.filter((e) => state.time - e.born < e.life);
 
   const view = currentView();
   drawBackdrop(ctx);
   drawBoard(ctx, state, view);
+  drawKegs(ctx, state, view);
   drawUnits(ctx, state, view);
+  drawEffects(ctx, state);
   drawShoveArrow(ctx, state, view);
   drawAtmosphere(ctx, state);
   drawHud(ctx, state, view);

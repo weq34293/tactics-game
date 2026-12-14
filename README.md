@@ -3,15 +3,22 @@
 A turn-based tactics game on an **isometric-style terraced battlefield**
 where **every hit shoves** — and height does the real damage. Take the
 ridge, strike downhill, and domino the ash band off terrace edges into
-wildfire, the ford, black ice, basalt walls and the chasm across three
-maps, ending with the Warden on his crown.
+wildfire, the ford, black ice, basalt walls, powder kegs and the chasm
+across three maps, ending with the Warden on his crown.
 
 **CHAIN SHOVE ×3:** a shoved foe that crashes into another body hurts
 both (+3 crash) and dominoes it onward with the remaining momentum —
 through fire, across ice, down the chasm, or into a third body. Line
-the ash band up on a terrace shelf and one hit deals **43 damage across
-three foes**. The preview card simulates the whole chain exactly,
-per body, before you commit.
+the ash band up on a terrace shelf and one hit deals **59 damage across
+four foes** — the domino falls through the wildfire into twin powder
+kegs that chain-detonate. The preview card simulates the whole chain
+exactly, per body, before you commit.
+
+**POWDER KEGS 💥:** slam a foe into a barrel — or click the barrel
+itself. The blast deals 7 and shoves everyone within a tile, and
+neighbouring kegs chain-detonate. Friendly fire is real, previewed to
+the point, and the enemy AI will shoot kegs beside your clustered
+heroes if you let it.
 
 **HEIGHT:** every tile has a real elevation, extruded in the render —
 what looks raised is raised. Striking downhill adds **HIGH GROUND +3

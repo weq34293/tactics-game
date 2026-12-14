@@ -5,9 +5,9 @@
 // /output/dossier.json with the vendored make.fun library, exactly as the
 // kit starter does. The game itself is a turn-based tactics battler on a
 // terraced battlefield where every hit shoves its target, chain shoves
-// domino bodies off terrace edges (HIGH GROUND and DROP damage), enemy
-// INTENT is telegraphed with exact damage, and the terrain does the
-// real damage.
+// domino bodies off terrace edges (HIGH GROUND and DROP damage) into
+// powder kegs that chain-detonate, enemy INTENT is telegraphed with
+// exact damage, and the terrain does the real damage.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:

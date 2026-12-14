@@ -12,7 +12,7 @@
 
 import {
   BOARD_X, BOARD_Y, COLS, ELEV_PX_X, ELEV_PX_Y, ROWS, TILE, VIEW_H, VIEW_W,
-  tileElevation, tileTopLeft,
+  tileCenter, tileElevation, tileTopLeft,
 } from './config.js';
 import { terrainAt } from './board.js';
 
@@ -79,6 +79,7 @@ export function drawBoard(ctx, state, view) {
       drawCliffs(ctx, state, x, y);
     }
   }
+  drawScorches(ctx, state);
   drawIntents(ctx, state, view);
   drawRangeOverlays(ctx, state, view);
 }
@@ -713,6 +714,208 @@ function drawRangeOverlays(ctx, state, view) {
 // at the primary target, spears through every body the chain dominoes,
 // and lands on the final tile. CHAIN xN rides the middle; the terrain
 // payoff (FIRE +6 / CHASM +12) caps the end. The cover-frame read.
+// Powder kegs: a fat barrel with iron bands, a red powder mark and a
+// sparking fuse, ringed in warning red. When a preview would detonate
+// one, its whole blast radius lights up so the promise is visible.
+export function drawKegs(ctx, state, view) {
+  const blastTiles = new Set();
+  if (view.preview && view.preview.shove.kegEvents && !view.impactFrame) {
+    for (const event of view.preview.shove.kegEvents) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          blastTiles.add(`${event.x + dx},${event.y + dy}`);
+        }
+      }
+    }
+  }
+  for (const key of blastTiles) {
+    const [x, y] = key.split(',').map(Number);
+    if (x < 0 || y < 0 || x >= COLS || y >= ROWS) continue;
+    const { px, py } = tileTopLeft(state, x, y);
+    ctx.fillStyle = 'rgba(255,70,30,0.30)';
+    ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
+    ctx.strokeStyle = 'rgba(255,120,50,0.95)';
+    ctx.lineWidth = 3.5;
+    ctx.strokeRect(px + 4, py + 4, TILE - 8, TILE - 8);
+  }
+  for (const keg of state.kegs || []) {
+    const { px: cx, py: cy } = tileCenter(keg.x, keg.y, state);
+    const pulse = 1 + Math.sin(state.time * 5 + keg.id) * 0.05;
+    // Warning ring and shadow.
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.beginPath();
+    ctx.ellipse(cx + 4, cy + 30, 30, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,64,40,0.95)';
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 29, 33 * pulse, 11 * pulse, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    // Barrel body: bulged staves, lit from the left.
+    const grad = ctx.createLinearGradient(cx - 26, cy - 30, cx + 26, cy + 30);
+    grad.addColorStop(0, '#a06a35');
+    grad.addColorStop(0.55, '#7a4a21');
+    grad.addColorStop(1, '#4a2c12');
+    ctx.fillStyle = grad;
+    ctx.strokeStyle = 'rgba(12,8,6,0.92)';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 20, cy - 26);
+    ctx.quadraticCurveTo(cx - 30, cy, cx - 20, cy + 28);
+    ctx.lineTo(cx + 20, cy + 28);
+    ctx.quadraticCurveTo(cx + 30, cy, cx + 20, cy - 26);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Stave seams.
+    ctx.strokeStyle = 'rgba(40,22,8,0.65)';
+    ctx.lineWidth = 2.5;
+    for (const ox of [-13, -4, 5, 14]) {
+      ctx.beginPath();
+      ctx.moveTo(cx + ox, cy - 24);
+      ctx.quadraticCurveTo(cx + ox * 1.25, cy, cx + ox, cy + 26);
+      ctx.stroke();
+    }
+    // Top face with a powder hole and sparking fuse.
+    ctx.fillStyle = '#c08b4d';
+    ctx.strokeStyle = 'rgba(12,8,6,0.92)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - 26, 21, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#2a1a0c';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - 26, 7, 3.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#d8c9a8';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 27);
+    ctx.quadraticCurveTo(cx + 8, cy - 40, cx + 15, cy - 38);
+    ctx.stroke();
+    const spark = 2.6 + Math.sin(state.time * 14 + keg.id * 3) * 1.3;
+    ctx.fillStyle = '#ffd23f';
+    ctx.beginPath();
+    ctx.arc(cx + 16, cy - 38, spark, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ff7a1a';
+    ctx.beginPath();
+    ctx.arc(cx + 16, cy - 38, spark * 0.55, 0, Math.PI * 2);
+    ctx.fill();
+    // Iron bands and the red powder mark.
+    ctx.fillStyle = '#2b3038';
+    ctx.fillRect(cx - 26, cy - 14, 52, 7);
+    ctx.fillRect(cx - 26, cy + 14, 52, 7);
+    ctx.strokeStyle = '#ff4040';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx - 10, cy - 4);
+    ctx.lineTo(cx + 10, cy + 10);
+    ctx.moveTo(cx + 10, cy - 4);
+    ctx.lineTo(cx - 10, cy + 10);
+    ctx.stroke();
+    // Label pill: KEG reads at 768px wide.
+    ctx.font = '900 16px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    const labelW = ctx.measureText('KEG').width + 18;
+    ctx.fillStyle = '#b91c1c';
+    ctx.strokeStyle = 'rgba(20,8,0,0.9)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(cx - labelW / 2, cy - 62, labelW, 22, 7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('KEG', cx, cy - 46);
+  }
+}
+
+// Scorch marks where kegs went off: charred crater, cracks, embers.
+function drawScorches(ctx, state) {
+  for (const scorch of state.scorches || []) {
+    const { px: cx, py: cy } = tileCenter(scorch.x, scorch.y, state);
+    const grad = ctx.createRadialGradient(cx, cy, 3, cx, cy, 40);
+    grad.addColorStop(0, 'rgba(8,5,3,0.92)');
+    grad.addColorStop(0.65, 'rgba(30,16,8,0.75)');
+    grad.addColorStop(1, 'rgba(30,16,8,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 4, 40, 30, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,120,40,0.55)';
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = 'round';
+    for (const [dx, dy] of [[-26, 8], [22, -10], [8, 20], [-14, -16]]) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + 2);
+      ctx.lineTo(cx + dx, cy + dy);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 5; i++) {
+      const phase = (state.time * 0.6 + hash(scorch.x, scorch.y, i)) % 1;
+      ctx.fillStyle = `rgba(255,170,70,${0.85 - phase * 0.7})`;
+      ctx.beginPath();
+      ctx.arc(cx - 16 + hash(scorch.x, scorch.y, i + 9) * 32,
+        cy + 12 - phase * 40, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+// Explosion fireballs over the units: white core, orange ball, shock
+// ring and debris spokes, expanding over just over a second.
+export function drawEffects(ctx, state) {
+  for (const boom of state.explosions || []) {
+    const age = state.time - boom.born;
+    if (age < 0 || age > boom.life) continue;
+    const t = age / boom.life;
+    const boomCenter = tileCenter(boom.x, boom.y, state);
+    const cx = boomCenter.px;
+    const cy = boomCenter.py - 14;
+    const radius = 44 + t * 72;
+    const alpha = 1 - t;
+    // Shock ring.
+    ctx.strokeStyle = `rgba(255,220,160,${alpha * 0.55})`;
+    ctx.lineWidth = 11 * (1 - t) + 3;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 1.25, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(255,120,40,${alpha * 0.7})`;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 1.02, 0, Math.PI * 2);
+    ctx.stroke();
+    // Fireball.
+    const ball = ctx.createRadialGradient(cx, cy, 2, cx, cy, radius);
+    ball.addColorStop(0, `rgba(255,255,240,${alpha})`);
+    ball.addColorStop(0.25, `rgba(255,228,92,${alpha})`);
+    ball.addColorStop(0.55, `rgba(255,140,26,${alpha * 0.97})`);
+    ball.addColorStop(0.85, `rgba(230,70,10,${alpha * 0.8})`);
+    ball.addColorStop(1, 'rgba(200,50,10,0)');
+    ctx.fillStyle = ball;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fill();
+    // Debris spokes.
+    ctx.strokeStyle = `rgba(255,190,90,${alpha})`;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 10; i++) {
+      const angle = (i / 10) * Math.PI * 2 + boom.x;
+      const inner = radius * 0.55;
+      const outer = radius * (1.05 + (i % 3) * 0.18);
+      ctx.lineWidth = 5 - (i % 3);
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(angle) * inner, cy + Math.sin(angle) * inner);
+      ctx.lineTo(cx + Math.cos(angle) * outer, cy + Math.sin(angle) * outer);
+      ctx.stroke();
+    }
+  }
+}
+
+
 export function drawShoveArrow(ctx, state, view) {
   if (!view.preview || !view.previewTarget) return;
   const { shove } = view.preview;
@@ -787,6 +990,12 @@ export function drawShoveArrow(ctx, state, view) {
   if (view.preview.dropDamage > 0) {
     drawPill(ctx, `▼ DROP +${view.preview.dropDamage}`, end.x, end.y - 76,
       'rgba(70,40,110,0.96)', '#e9d5ff', 22);
+  }
+  if (shove.kegCount) {
+    const keg = shove.kegEvents[0];
+    const kc = tileCenter(keg.x, keg.y, state);
+    drawPill(ctx, `💥 KEG ×${shove.kegCount}`, kc.px, kc.py - 92,
+      'rgba(150,52,8,0.96)', '#ffe9a8', 24);
   }
   if (payoff) {
     const label = payoff

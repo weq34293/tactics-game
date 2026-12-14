@@ -7,7 +7,7 @@
 // biggest type on the screen. No log wall, no small print.
 
 import { BOARD_X, BOARD_Y, CLASSES, PANEL_W, PANEL_X, ROWS, TERRAIN, TILE, COLS, VIEW_H, VIEW_W } from './config.js';
-import { livingUnits, nextActivations, terrainAt } from './board.js';
+import { kegAt, livingUnits, nextActivations, terrainAt } from './board.js';
 import { drawPortrait } from './render-units.js';
 
 export const BUTTONS = {
@@ -188,22 +188,30 @@ function drawSidePanel(ctx, state, view) {
 function drawPreviewCard(ctx, state, view) {
   const p = view.preview;
   const target = view.previewTarget;
-  const tCls = CLASSES[target.cls];
+  const tCls = target.cls ? CLASSES[target.cls] : { name: 'Powder Keg' };
   const chain = p.shove.chain;
   const cardX = PANEL_X + 14;
   const cardW = PANEL_W - 28;
   const cardGrad = ctx.createLinearGradient(cardX, 288, cardX, 540);
-  cardGrad.addColorStop(0, chain >= 2 ? 'rgba(110,38,8,0.97)' : 'rgba(74,16,16,0.95)');
+  cardGrad.addColorStop(0, p.kegCount ? 'rgba(140,44,6,0.98)' : chain >= 2 ? 'rgba(110,38,8,0.97)' : 'rgba(74,16,16,0.95)');
   cardGrad.addColorStop(1, 'rgba(46,10,14,0.97)');
   ctx.fillStyle = cardGrad;
   ctx.beginPath();
   ctx.roundRect(cardX, 288, cardW, 252, 12);
   ctx.fill();
-  ctx.strokeStyle = '#ffb703';
-  ctx.lineWidth = chain >= 2 ? 4 : 3;
+  ctx.strokeStyle = p.kegCount ? '#ff7a45' : '#ffb703';
+  ctx.lineWidth = chain >= 2 || p.kegCount ? 4 : 3;
   ctx.stroke();
   ctx.textAlign = 'left';
-  if (chain >= 2) {
+  if (p.kegCount && chain >= 2) {
+    ctx.fillStyle = '#ffb703';
+    ctx.font = '900 22px system-ui, sans-serif';
+    ctx.fillText(`💥 KEG ×${p.kegCount} · CHAIN ×${chain}`, cardX + 14, 326);
+  } else if (p.kegCount) {
+    ctx.fillStyle = '#ffb703';
+    ctx.font = '900 25px system-ui, sans-serif';
+    ctx.fillText(`💥 POWDER KEG ×${p.kegCount}`, cardX + 14, 326);
+  } else if (chain >= 2) {
     // The chain IS the headline: biggest label on the card.
     ctx.fillStyle = '#ffb703';
     ctx.font = '900 26px system-ui, sans-serif';
@@ -222,16 +230,24 @@ function drawPreviewCard(ctx, state, view) {
   ctx.fillText('TOTAL DAMAGE', cardX + 26 + totalW, 370);
   ctx.fillStyle = '#dbe7f5';
   ctx.font = '700 18px system-ui, sans-serif';
-  ctx.fillText(
-    chain >= 2
-      ? `${p.damage} hit + ${p.shove.hazardDamage} chain`
-      : `${p.damage} hit + ${p.shove.hazardDamage} hazard`,
-    cardX + 26 + totalW, 396,
-  );
+  const chainPart = p.shove.hazardDamage - (p.kegDamage || 0);
+  const breakdown = [
+    p.damage ? `${p.damage} hit` : null,
+    chainPart ? `${chainPart} chain` : null,
+    p.kegDamage ? `${p.kegDamage} keg` : null,
+  ].filter(Boolean).join(' + ');
+  if (ctx.measureText(breakdown).width > cardW - totalW - 40) {
+    ctx.font = '700 15px system-ui, sans-serif';
+  }
+  ctx.fillText(breakdown, cardX + 26 + totalW, 396);
   ctx.font = '900 22px system-ui, sans-serif';
   ctx.fillStyle = p.hitChance >= 85 ? '#7ee787' : '#ffb703';
   ctx.fillText(`${p.hitChance}% TO HIT`, cardX + 14, 428);
-  if (p.coverNote) {
+  if (p.friendlyDamage > 0) {
+    ctx.fillStyle = '#ffb703';
+    ctx.font = '900 16px system-ui, sans-serif';
+    ctx.fillText(`⚠ FRIENDLY -${p.friendlyDamage}`, cardX + 158, 428);
+  } else if (p.coverNote) {
     ctx.fillStyle = '#b8c7dd';
     ctx.font = '600 15px system-ui, sans-serif';
     ctx.fillText(p.coverNote, cardX + 160, 428);
@@ -254,12 +270,17 @@ function drawPreviewCard(ctx, state, view) {
       }
       const parts = [...totals.entries()]
         .map(([k, v]) => {
-          const name = k.replace('INTO THE FIRE', 'FIRE').replace('CHASM FALL', 'CHASM');
+          const name = k.replace('INTO THE FIRE', 'FIRE').replace('CHASM FALL', 'CHASM')
+            .replace('INTO THE KEG 💥', 'KEG').replace('KEG BLAST', 'BLAST');
           return v === null ? name : `${name}+${v}`;
         })
         .join(' ');
       ctx.fillStyle = seg.side === 'enemy' ? '#ffb703' : '#ff8a80';
-      ctx.fillText(`▸ ${name} ${seg.damage}${parts ? `  ${parts}` : ''}`, cardX + 14, y);
+      const segLine = `▸ ${name} ${seg.damage}${parts ? `  ${parts}` : ''}`;
+      ctx.font = ctx.measureText(segLine).width > cardW - 28
+        ? '800 12px system-ui, sans-serif' : '800 14px system-ui, sans-serif';
+      ctx.fillText(segLine, cardX + 14, y);
+      ctx.font = '800 14px system-ui, sans-serif';
       y += 25;
     }
   } else if (p.shove.notes.length) {
@@ -270,7 +291,7 @@ function drawPreviewCard(ctx, state, view) {
   }
   if (p.chainKills > 0) {
     ctx.fillStyle = '#ff5252';
-    ctx.font = '900 21px system-ui, sans-serif';
+    ctx.font = '900 19px system-ui, sans-serif';
     ctx.fillText(
       chain >= 2 ? `☠ ${p.chainKills} DOWN IN THE CHAIN` : '☠ THIS KILLS',
       cardX + 14, Math.min(y + 4, 528),
@@ -292,7 +313,9 @@ function drawPreviewCard(ctx, state, view) {
 
 function drawTerrainCard(ctx, state, tile) {
   const code = terrainAt(state, tile.x, tile.y);
-  const terrain = TERRAIN[code];
+  const terrain = kegAt(state, tile.x, tile.y)
+    ? { name: '💥 Powder Keg', blurb: 'Shoot it or slam a foe in: blast 7 + shove, chain-detonates kegs.' }
+    : TERRAIN[code];
   ctx.fillStyle = 'rgba(23,42,66,0.92)';
   ctx.beginPath();
   ctx.roundRect(PANEL_X + 14, 288, PANEL_W - 28, 146, 12);
@@ -370,7 +393,7 @@ function drawBottomHint(ctx, state, view) {
   ctx.fillStyle = '#c8d6ea';
   const text = view.abilityMode
     ? 'ABILITY: click a gold-dashed tile · Esc cancels'
-    : 'Click blue = move · red foe = strike + shove · Q ability · E end turn · Arrows + Enter · H help';
+    : 'Click blue = move · red foe = strike + shove · 💥 kegs explode · Q ability · E end · H help';
   ctx.fillText(text, 22, VIEW_H - 5);
 }
 
@@ -499,6 +522,8 @@ function drawHelpOverlay(ctx) {
     '• Shove foes into WILDFIRE (+6, burning), the CHASM (+12),',
     '   a WALL (+3 crush), across BLACK ICE (slides), into the FORD',
     '   (soaked: next hit +4). The preview card shows exact numbers.',
+    '• POWDER KEGS 💥: slam a foe into a barrel — or click the barrel',
+    '   itself. Blast 7 + shove; neighbouring kegs chain-detonate.',
     '• HEIGHT: strike downhill +3/level (HIGH GROUND), shove foes',
     '   off a terrace edge for DROP +4/level. Climbing costs +1 move.',
     '• INTENT: red arrows + ⚔ pills telegraph each foe\'s next hit,',
@@ -508,7 +533,7 @@ function drawHelpOverlay(ctx) {
     '   without a mouse · R restart map · M mute · H close help.',
     '• Clear all 3 maps. The Warden barely budges — feed the chasm.',
   ];
-  lines.forEach((line, i) => ctx.fillText(line, 180, 162 + i * 37));
+  lines.forEach((line, i) => ctx.fillText(line, 180, 150 + i * 34));
 }
 
 function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
