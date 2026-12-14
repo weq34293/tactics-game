@@ -6,7 +6,7 @@
 // biggest type on the screen. No log wall, no small print.
 
 import { BOARD_X, BOARD_Y, CLASSES, PANEL_W, PANEL_X, ROWS, TERRAIN, TILE, COLS, VIEW_H, VIEW_W } from './config.js';
-import { livingUnits, nextActivations, terrainAt } from './board.js';
+import { kegAt, livingUnits, nextActivations, terrainAt } from './board.js';
 import { drawPortrait } from './render-units.js';
 
 export const BUTTONS = {
@@ -133,39 +133,22 @@ function drawSidePanel(ctx, state, view) {
   panelBox(ctx, BOARD_Y, 550);
   if (!active) return;
   const cls = CLASSES[active.cls];
-  drawPortrait(ctx, active, PANEL_X + 52, 188, 42);
+  drawPortrait(ctx, active, PANEL_X + 56, 192, 46);
   ctx.textAlign = 'left';
   ctx.fillStyle = active.side === 'hero' ? '#ffd166' : '#ff8a80';
-  ctx.font = '900 29px system-ui, sans-serif';
-  ctx.fillText(cls.hero.toUpperCase(), PANEL_X + 108, 180);
-  ctx.fillStyle = '#dbe7f5';
+  ctx.font = '900 32px system-ui, sans-serif';
+  ctx.fillText(cls.hero.toUpperCase(), PANEL_X + 116, 184);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 22px system-ui, sans-serif';
+  ctx.fillText(`${cls.name} · HP ${active.hp}/${active.maxHp}`, PANEL_X + 116, 216);
+  // One stat line, big type — the panel's job is the preview total.
+  ctx.fillStyle = '#9fc3e8';
+  ctx.font = '800 17px system-ui, sans-serif';
+  const range = cls.rangeMin === cls.rangeMax ? `${cls.rangeMax}` : `${cls.rangeMin}–${cls.rangeMax}`;
+  ctx.fillText(`MOVE${cls.move} · RNG${range} · DMG${cls.damage} · SHOVE${cls.shove}▸`, PANEL_X + 20, 272);
+  ctx.fillStyle = '#ffd166';
   ctx.font = '700 19px system-ui, sans-serif';
-  ctx.fillText(`${cls.name} · HP ${active.hp}/${active.maxHp}`, PANEL_X + 108, 208);
-  ctx.fillStyle = '#8fa6c4';
-  ctx.font = '600 16px system-ui, sans-serif';
-  wrapText(ctx, cls.tagline, PANEL_X + 108, 232, PANEL_W - 124, 20);
-
-  // Stat chips: move / range / damage / shove — the tactics at a glance.
-  const chips = [
-    ['MOVE', `${cls.move}`],
-    ['RANGE', cls.rangeMin === cls.rangeMax ? `${cls.rangeMax}` : `${cls.rangeMin}–${cls.rangeMax}`],
-    ['DAMAGE', `${cls.damage}`],
-    ['SHOVE', `${cls.shove} ▸`],
-  ];
-  chips.forEach(([label, value], i) => {
-    const cx = PANEL_X + 16 + i * 77;
-    ctx.fillStyle = 'rgba(35,58,92,0.9)';
-    ctx.beginPath();
-    ctx.roundRect(cx, 250, 70, 56, 10);
-    ctx.fill();
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#8fa6c4';
-    ctx.font = '800 13px system-ui, sans-serif';
-    ctx.fillText(label, cx + 35, 270);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 24px system-ui, sans-serif';
-    ctx.fillText(value, cx + 35, 298);
-  });
+  ctx.fillText(cls.tagline, PANEL_X + 20, 300);
 
   if (view.preview && view.previewTarget) {
     drawPreviewCard(ctx, state, view);
@@ -185,114 +168,78 @@ function drawSidePanel(ctx, state, view) {
 }
 
 function drawPreviewCard(ctx, state, view) {
+  // The card is one huge number and two lines. Everything else the
+  // player needs — who crashes, who burns, what the keg does — is drawn
+  // on the board itself (rings, lit blast radius, arrow).
   const p = view.preview;
   const target = view.previewTarget;
-  const tCls = CLASSES[target.cls];
   const chain = p.shove.chain;
   const cardX = PANEL_X + 16;
   const cardW = PANEL_W - 32;
   const cardGrad = ctx.createLinearGradient(cardX, 320, cardX, 544);
-  cardGrad.addColorStop(0, chain >= 2 ? 'rgba(110,38,8,0.97)' : 'rgba(74,16,16,0.95)');
+  cardGrad.addColorStop(0, p.kegCount ? 'rgba(140,44,6,0.98)' : chain >= 2 ? 'rgba(110,38,8,0.97)' : 'rgba(74,16,16,0.95)');
   cardGrad.addColorStop(1, 'rgba(46,10,14,0.97)');
   ctx.fillStyle = cardGrad;
   ctx.beginPath();
-  ctx.roundRect(cardX, 320, cardW, 224, 12);
+  ctx.roundRect(cardX, 320, cardW, 224, 14);
   ctx.fill();
-  ctx.strokeStyle = '#ffb703';
-  ctx.lineWidth = chain >= 2 ? 4 : 3;
+  ctx.strokeStyle = p.kegCount ? '#ff7a45' : '#ffb703';
+  ctx.lineWidth = 4;
   ctx.stroke();
   ctx.textAlign = 'left';
-  if (chain >= 2) {
-    // The chain IS the headline: biggest label on the card.
-    ctx.fillStyle = '#ffb703';
-    ctx.font = '900 26px system-ui, sans-serif';
-    ctx.fillText(`⛓ CHAIN SHOVE ×${chain}`, cardX + 16, 356);
-  } else {
-    ctx.fillStyle = '#ffb3ab';
-    ctx.font = '900 21px system-ui, sans-serif';
-    ctx.fillText(`STRIKE ${tCls.name.toUpperCase()}`, cardX + 16, 352);
-  }
+  ctx.fillStyle = '#ffb703';
+  ctx.font = '900 25px system-ui, sans-serif';
+  const headline = p.kegCount && chain >= 2
+    ? `💥 KEG ×${p.kegCount} · CHAIN ×${chain}`
+    : p.kegCount
+      ? `💥 POWDER KEG ×${p.kegCount}`
+      : chain >= 2
+        ? `⛓ CHAIN SHOVE ×${chain}`
+        : `STRIKE ${CLASSES[target.cls].name.toUpperCase()}`;
+  ctx.fillText(headline, cardX + 18, 368);
+  // The total, as big as the panel allows.
   ctx.fillStyle = '#ffffff';
-  ctx.font = '900 62px system-ui, sans-serif';
-  ctx.fillText(`${p.total}`, cardX + 16, 424);
+  ctx.font = '900 96px system-ui, sans-serif';
+  ctx.fillText(`${p.total}`, cardX + 16, 472);
   const totalW = ctx.measureText(`${p.total}`).width;
-  ctx.font = '900 21px system-ui, sans-serif';
+  ctx.font = '900 24px system-ui, sans-serif';
   ctx.fillStyle = '#ffd166';
-  ctx.fillText('TOTAL DAMAGE', cardX + 28 + totalW, 398);
-  ctx.fillStyle = '#dbe7f5';
-  ctx.font = '700 18px system-ui, sans-serif';
-  ctx.fillText(
-    chain >= 2
-      ? `${p.damage} hit + ${p.shove.hazardDamage} chain`
-      : `${p.damage} hit + ${p.shove.hazardDamage} hazard`,
-    cardX + 28 + totalW, 424,
-  );
-  ctx.font = '900 22px system-ui, sans-serif';
-  ctx.fillStyle = p.hitChance >= 85 ? '#7ee787' : '#ffb703';
-  ctx.fillText(`${p.hitChance}% TO HIT`, cardX + 16, 456);
-  if (p.coverNote) {
-    ctx.fillStyle = '#b8c7dd';
-    ctx.font = '600 15px system-ui, sans-serif';
-    ctx.fillText(p.coverNote, cardX + 168, 456);
-  }
-  let y = 486;
-  if (chain >= 2) {
-    // Per-body breakdown: who crashes into what, exact numbers.
-    ctx.font = '800 16px system-ui, sans-serif';
-    for (const seg of p.shove.segments.slice(0, 3)) {
-      const name = CLASSES[seg.cls].name
-        .replace('Cinder ', '').replace('Ash ', '').toUpperCase();
-      const parts = seg.notes
-        .filter((n) => !n.startsWith('SOAKED'))
-        .map((n) => n.replace('INTO THE FIRE', 'FIRE').replace('CHASM FALL', 'CHASM')
-          .replace(' +', '+'))
-        .join(' · ');
-      ctx.fillStyle = seg.side === 'enemy' ? '#ffb703' : '#ff8a80';
-      ctx.fillText(`▸ ${name} ${seg.damage}${parts ? `  ${parts}` : ''}`, cardX + 16, y);
-      y += 25;
-    }
-  } else if (p.shove.notes.length) {
-    ctx.font = '800 20px system-ui, sans-serif';
-    ctx.fillStyle = '#ffb703';
-    ctx.fillText(`▸ ${p.shove.notes.join(' · ')}`, cardX + 16, y);
-    y += 28;
-  }
-  if (p.chainKills > 0) {
-    ctx.fillStyle = '#ff5252';
-    ctx.font = '900 25px system-ui, sans-serif';
-    ctx.fillText(
-      chain >= 2 ? `☠ ${p.chainKills} DOWN IN THE CHAIN` : '☠ THIS KILLS',
-      cardX + 16, Math.min(y + 4, 534),
-    );
-  } else if (p.reasons.length && y < 520) {
-    ctx.fillStyle = '#b8c7dd';
-    ctx.font = '600 16px system-ui, sans-serif';
-    ctx.fillText(p.reasons.join(' · '), cardX + 16, y);
-  } else if (chain < 2) {
-    ctx.fillStyle = '#8fa6c4';
-    ctx.font = '700 17px system-ui, sans-serif';
-    const seg = p.shove.segments[0];
-    ctx.fillText(
-      `Foe HP ${target.hp} → ${Math.max(0, target.hp - p.damage - seg.damage)}`,
-      cardX + 16, Math.min(y + 2, 534),
-    );
-  }
+  ctx.fillText('TOTAL', cardX + 30 + totalW, 424);
+  ctx.fillText('DAMAGE', cardX + 30 + totalW, 452);
+  // Line one: where the total comes from, KEG contribution named.
+  const chainPart = p.shove.hazardDamage - p.kegDamage;
+  const parts = [];
+  if (p.damage) parts.push(`${p.damage} hit`);
+  if (chainPart) parts.push(`${chainPart} chain`);
+  if (p.kegDamage) parts.push(`${p.kegDamage} KEG 💥`);
+  ctx.fillStyle = '#ffe9c9';
+  ctx.font = '800 21px system-ui, sans-serif';
+  ctx.fillText(parts.join(' + ') || 'blast only', cardX + 18, 508);
+  // Line two: hit chance, kills, friendly-fire warning.
+  const bits = [`${p.hitChance}% TO HIT`];
+  if (p.chainKills > 0) bits.push(`☠ ${p.chainKills} DOWN`);
+  if (p.friendlyDamage > 0) bits.push(`⚠ FRIENDLY -${p.friendlyDamage}`);
+  ctx.font = bits.length > 1 ? '900 21px system-ui, sans-serif' : '900 24px system-ui, sans-serif';
+  ctx.fillStyle = p.friendlyDamage > 0 ? '#ffb703' : p.hitChance >= 85 ? '#7ee787' : '#ffb703';
+  ctx.fillText(bits.join(' · '), cardX + 18, 538);
 }
 
 function drawTerrainCard(ctx, state, tile) {
   const code = terrainAt(state, tile.x, tile.y);
-  const terrain = TERRAIN[code];
+  const terrain = kegAt(state, tile.x, tile.y)
+    ? { name: '💥 POWDER KEG', blurb: 'Shoot it or slam a foe in: blast 7 + shove, chain-detonates kegs.' }
+    : TERRAIN[code];
   ctx.fillStyle = 'rgba(23,42,66,0.92)';
   ctx.beginPath();
   ctx.roundRect(PANEL_X + 16, 320, PANEL_W - 32, 150, 12);
   ctx.fill();
   ctx.textAlign = 'left';
   ctx.fillStyle = '#ffd166';
-  ctx.font = '900 24px system-ui, sans-serif';
-  ctx.fillText(terrain.name.toUpperCase(), PANEL_X + 32, 360);
+  ctx.font = '900 27px system-ui, sans-serif';
+  ctx.fillText(terrain.name.toUpperCase(), PANEL_X + 32, 362);
   ctx.fillStyle = '#dbe7f5';
-  ctx.font = '600 19px system-ui, sans-serif';
-  wrapText(ctx, terrain.blurb, PANEL_X + 32, 394, PANEL_W - 64, 26);
+  ctx.font = '700 20px system-ui, sans-serif';
+  wrapText(ctx, terrain.blurb, PANEL_X + 32, 396, PANEL_W - 64, 27);
   // Objective strip fills the panel: foes left as pips, round, chain tip.
   const foes = livingUnits(state, 'enemy').length;
   ctx.fillStyle = 'rgba(23,42,66,0.92)';
@@ -345,10 +292,10 @@ function drawButtons(ctx, state, view) {
 function drawBottomHint(ctx, state, view) {
   ctx.textAlign = 'left';
   ctx.fillStyle = '#8fa6c4';
-  ctx.font = '700 18px system-ui, sans-serif';
+  ctx.font = '700 19px system-ui, sans-serif';
   const text = view.abilityMode
     ? 'ABILITY: click a gold-dashed tile · Esc cancels'
-    : 'Click blue = move · red foe = strike + shove · Q ability · E end turn · Arrows + Enter work too · H help';
+    : 'Click blue = move · red foe = strike + shove · 💥 kegs explode · Q ability · E end turn · H help';
   ctx.fillText(text, 26, VIEW_H - 14);
 }
 
@@ -356,7 +303,7 @@ function drawBanner(ctx, state) {
   const { text, sub } = state.banner;
   ctx.save();
   ctx.textAlign = 'center';
-  ctx.font = '900 58px system-ui, sans-serif';
+  ctx.font = '900 54px system-ui, sans-serif';
   const titleW = ctx.measureText(text).width;
   ctx.font = '700 21px system-ui, sans-serif';
   const subW = ctx.measureText(sub || '').width;
@@ -364,17 +311,17 @@ function drawBanner(ctx, state) {
   const cx = BOARD_X + (COLS * TILE) / 2;
   ctx.fillStyle = 'rgba(10,14,24,0.88)';
   ctx.beginPath();
-  ctx.roundRect(cx - w / 2, 140, w, 100, 18);
+  ctx.roundRect(cx - w / 2, 126, w, 96, 18);
   ctx.fill();
   ctx.strokeStyle = '#ffb703';
   ctx.lineWidth = 3;
   ctx.stroke();
   ctx.fillStyle = '#ffb703';
-  ctx.font = '900 54px system-ui, sans-serif';
-  ctx.fillText(text, cx, 196);
+  ctx.font = '900 50px system-ui, sans-serif';
+  ctx.fillText(text, cx, 180);
   ctx.fillStyle = '#ffffff';
   ctx.font = '700 21px system-ui, sans-serif';
-  ctx.fillText(sub || '', cx, 228);
+  ctx.fillText(sub || '', cx, 212);
   ctx.restore();
 }
 
@@ -425,7 +372,7 @@ function drawEndOverlay(ctx, state) {
       : 'Your heroes fell. The ground was on their side — use it.';
   ctx.fillText(sub, VIEW_W / 2, 310);
   if (won) {
-    ctx.font = '76px system-ui, sans-serif';
+    ctx.font = '84px system-ui, sans-serif';
     const stars = state.round <= 4 ? '★★★' : state.round <= 7 ? '★★☆' : '★☆☆';
     ctx.fillStyle = '#ffb703';
     ctx.strokeStyle = 'rgba(30,14,0,0.85)';
@@ -436,12 +383,12 @@ function drawEndOverlay(ctx, state) {
   // The surviving heroes line up big under the banner.
   const heroes = livingUnits(state, 'hero');
   heroes.forEach((hero, i) => {
-    const cx = VIEW_W / 2 + (i - (heroes.length - 1) / 2) * 152;
+    const cx = VIEW_W / 2 + (i - (heroes.length - 1) / 2) * 164;
     ctx.fillStyle = 'rgba(255,183,3,0.16)';
     ctx.beginPath();
-    ctx.arc(cx, 498, 74, 0, Math.PI * 2);
+    ctx.arc(cx, 498, 80, 0, Math.PI * 2);
     ctx.fill();
-    drawPortrait(ctx, hero, cx, 498, 64);
+    drawPortrait(ctx, hero, cx, 498, 70);
     ctx.fillStyle = '#ffffff';
     ctx.font = '900 21px system-ui, sans-serif';
     ctx.fillText(CLASSES[hero.cls].hero, cx, 592);
@@ -467,13 +414,16 @@ function drawHelpOverlay(ctx) {
   ctx.font = '900 44px system-ui, sans-serif';
   ctx.fillText('HOW CINDERWARD WORKS', 180, 110);
   ctx.fillStyle = '#ffffff';
-  ctx.font = '600 24px system-ui, sans-serif';
+  ctx.font = '600 22px system-ui, sans-serif';
   const lines = [
     '• Heroes and foes act in TURN ORDER (top strip), fastest first.',
     '• On a hero turn: move on BLUE tiles, then strike a RED foe — or',
     '   strike first and move after. Every hit SHOVES the target.',
     '• CHAIN SHOVE: a shoved foe that crashes into another body hurts',
     '   both (+3) and dominoes it onward into the terrain. Line them up!',
+    '• POWDER KEGS 💥: slam a foe into a barrel — or click the barrel',
+    '   to shoot it. Blast 7 + shove to EVERYONE within a tile, friend',
+    '   or foe, and neighbouring kegs chain-detonate. Preview is exact.',
     '• Shove foes into WILDFIRE (+6, burning), the CHASM (+12),',
     '   a WALL (+3 crush), across BLACK ICE (slides), into the FORD',
     '   (soaked: next hit +4). The preview card shows exact numbers.',
@@ -483,7 +433,7 @@ function drawHelpOverlay(ctx) {
     '   without a mouse · R restart map · M mute · H close help.',
     '• Clear all 3 maps. The Warden barely budges — feed the chasm.',
   ];
-  lines.forEach((line, i) => ctx.fillText(line, 180, 170 + i * 40));
+  lines.forEach((line, i) => ctx.fillText(line, 180, 162 + i * 36));
 }
 
 function wrapText(ctx, text, x, y, maxWidth, lineHeight) {

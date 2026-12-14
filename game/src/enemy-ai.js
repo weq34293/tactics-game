@@ -7,10 +7,11 @@
 // shoves are born, and the band has learned not to gift-wrap them.
 
 import { canAttackFrom, livingUnits, moveRange, terrainAt } from './board.js';
-import { previewStrike } from './combat.js';
+import { KEG_BLAST_DAMAGE, previewStrike, simulateExplosion } from './combat.js';
 
 // Net value of a previewed strike for the enemy side: damage to heroes
-// counts for, damage to fellow foes (chain friendly fire) counts against.
+// counts for, damage to fellow foes (chain friendly fire, keg blasts
+// included — blast segments carry their side) counts against.
 export function netChainValue(state, preview) {
   let net = preview.damage; // the primary target is always a hero here
   for (const seg of preview.shove.segments) {
@@ -62,6 +63,36 @@ export function dominoDanger(state, enemy, tile) {
   return danger;
 }
 
+// How exposed a tile is to a powder keg: standing within blast radius is
+// bad, worse when a hero can simply shoot the barrel, and worst when the
+// tile sits in a shove lane with the keg at the foe's back — one hit then
+// dominoes the foe into the barrel and the blast does the rest. The band
+// has learned not to loiter next to its own powder.
+export function kegDanger(state, enemy, tile) {
+  const heroes = livingUnits(state, 'hero');
+  let danger = 0;
+  for (const keg of state.kegs || []) {
+    const cheb = Math.max(Math.abs(tile.x - keg.x), Math.abs(tile.y - keg.y));
+    if (cheb > 1) continue;
+    danger += 10;
+    if (heroes.some((h) => canAttackFrom(state, h, h.x, h.y, keg))) danger += 7;
+    // Shove lane: hero, this tile, keg in a straight line.
+    const dx = Math.sign(keg.x - tile.x);
+    const dy = Math.sign(keg.y - tile.y);
+    if ((dx === 0) !== (dy === 0)) {
+      const lined = heroes.some((h) => {
+        const hx = tile.x - h.x;
+        const hy = tile.y - h.y;
+        const aligned = (hx !== 0 && Math.sign(hx) === dx && hy === 0)
+          || (hy !== 0 && Math.sign(hy) === dy && hx === 0);
+        return aligned && Math.abs(hx) + Math.abs(hy) <= 3;
+      });
+      if (lined) danger += 9;
+    }
+  }
+  return danger;
+}
+
 export function planEnemyActivation(state, enemy) {
   const heroes = livingUnits(state, 'hero');
   if (!heroes.length) return { type: 'wait' };
@@ -95,9 +126,40 @@ export function planEnemyActivation(state, enemy) {
       if (preview.shove.notes.length) score += 4;
       score -= tile.cost * 0.15;
       score -= dominoDanger(state, enemy, tile) * 0.6;
+      score -= kegDanger(state, enemy, tile) * 0.8;
       if (terrainAt(state, tile.x, tile.y) === '*') score -= 8;
       if (!best || score > best.score) {
         best = { type: 'strike', moveTo: tile, targetId: hero.id, score };
+      }
+    }
+    // Or shoot the barrel: a keg beside clustered heroes is worth more
+    // than any single strike, and the blast chain is simulated exactly.
+    // Standing in the radius yourself is priced as the self-blast it is.
+    for (const keg of state.kegs || []) {
+      if (!canAttackFrom(state, enemy, tile.x, tile.y, keg)) continue;
+      const sim = simulateExplosion(state, [keg], enemy);
+      let heroDamage = 0;
+      let foeDamage = 0;
+      let kills = 0;
+      for (const seg of sim.segments) {
+        if (seg.side === 'hero') {
+          heroDamage += seg.damage;
+          const victim = state.units.find((u) => u.id === seg.unitId);
+          if (victim && seg.damage >= victim.hp + (victim.shield || 0)) kills++;
+        } else if (seg.unitId !== enemy.id) {
+          foeDamage += seg.damage;
+        }
+      }
+      if (heroDamage < KEG_BLAST_DAMAGE) continue;
+      let score = heroDamage - foeDamage * 1.3 + kills * 20;
+      const selfInRadius = sim.kegEvents.some((event) => Math.max(
+        Math.abs(tile.x - event.x), Math.abs(tile.y - event.y),
+      ) <= 1);
+      if (selfInRadius) score -= KEG_BLAST_DAMAGE * 1.3;
+      score -= tile.cost * 0.15;
+      score -= dominoDanger(state, enemy, tile) * 0.6;
+      if (!best || score > best.score) {
+        best = { type: 'keg', moveTo: tile, kegId: keg.id, score };
       }
     }
   }
@@ -117,6 +179,7 @@ export function planEnemyActivation(state, enemy) {
     if (ground === 'H') score += 2;
     if (ground === '*') score -= 10;
     score -= dominoDanger(state, enemy, tile);
+    score -= kegDanger(state, enemy, tile);
     if (score > bestScore) {
       bestScore = score;
       bestTile = tile;
@@ -124,3 +187,4 @@ export function planEnemyActivation(state, enemy) {
   }
   return { type: 'advance', moveTo: bestTile };
 }
+

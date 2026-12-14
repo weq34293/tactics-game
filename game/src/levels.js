@@ -3,14 +3,18 @@
 // chasm, map 3 the Warden on his crown of basalt, where only a chasm
 // shove truly hurts him. Enemy starts are paired up on purpose: domino
 // lines are there for the player who spots them.
+//
 // Legend: . embergrass  F pinewood  H highland  ~ fordwater  * wildfire
 //         I black ice   O chasm     # basalt wall
+// POWDER KEGS (v3) sit on plain tiles near the domino lines: slam a foe
+// into one (or shoot it) and the blast shoves everyone within a tile,
+// chain-detonating any neighbouring barrel. They block movement.
 
 export const LEVELS = [
   {
     name: '1 · EMBER FORD',
     objective: 'DEFEAT THE ASH BAND',
-    hint: 'Every hit SHOVES — slam foes into each other: CHAIN SHOVE!',
+    hint: 'Every hit SHOVES — slam foes into POWDER KEGS!',
     rows: [
       '..F....F...',
       '.H..~~..F..',
@@ -20,6 +24,7 @@ export const LEVELS = [
       '..H....##..',
       '...F.......',
     ],
+    kegs: [{ x: 6, y: 1 }, { x: 8, y: 3 }, { x: 6, y: 5 }],
     heroes: [
       { cls: 'knight', x: 3, y: 3 },
       { cls: 'archer', x: 1, y: 2 },
@@ -38,7 +43,7 @@ export const LEVELS = [
   {
     name: '2 · THE BLACK ICE',
     objective: 'CROSS AND CLEAR THE ICE',
-    hint: 'Shoves slide on ice. The chasm is hungry.',
+    hint: 'Shoves slide on ice. Kegs blow foes into the chasm.',
     rows: [
       '..F..II..F.',
       '.H...II....',
@@ -48,6 +53,7 @@ export const LEVELS = [
       '..H..II.##.',
       '...F..I....',
     ],
+    kegs: [{ x: 7, y: 3 }, { x: 8, y: 4 }, { x: 5, y: 6 }],
     heroes: [
       { cls: 'knight', x: 3, y: 3 },
       { cls: 'archer', x: 1, y: 1 },
@@ -67,7 +73,7 @@ export const LEVELS = [
   {
     name: '3 · THE WARDEN’S CROWN',
     objective: 'DEFEAT THE WARDEN',
-    hint: 'He shrugs off shoves. Feed him the chasm.',
+    hint: 'He shrugs off shoves. Keg-blast him to the chasm.',
     rows: [
       '..F..##..F.',
       '.H......H..',
@@ -77,6 +83,7 @@ export const LEVELS = [
       '..H.....*..',
       '...F..**...',
     ],
+    kegs: [{ x: 8, y: 2 }, { x: 6, y: 5 }],
     heroes: [
       { cls: 'knight', x: 3, y: 3 },
       { cls: 'archer', x: 1, y: 2 },

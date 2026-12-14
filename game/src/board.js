@@ -17,6 +17,13 @@ export function unitAt(state, x, y) {
   return state.units.find((u) => u.hp > 0 && u.x === x && u.y === y) || null;
 }
 
+// Powder kegs are physical bodies: they occupy their tile, block movement
+// for both sides, and wait for someone to be shoved into them (combat.js
+// owns the detonation).
+export function kegAt(state, x, y) {
+  return (state.kegs || []).find((k) => k.x === x && k.y === y) || null;
+}
+
 export function livingUnits(state, side) {
   return state.units.filter((u) => u.hp > 0 && (!side || u.side === side));
 }
@@ -40,6 +47,7 @@ export function moveRange(state, unit) {
       if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
       const step = TERRAIN[terrainAt(state, nx, ny)].moveCost;
       if (step >= 99) continue;
+      if (kegAt(state, nx, ny)) continue;
       const occupant = unitAt(state, nx, ny);
       if (occupant && occupant.side !== unit.side) continue;
       const nc = cur.c + step;
