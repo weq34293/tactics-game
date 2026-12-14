@@ -2,8 +2,10 @@
 // a real mid-battle state built through the game's own loaders — worn
 // health bars, burning foes, a live preview, one frame resolved through
 // the actual strike code — never a mock-up. The set tells one story:
-// cover previews the CHAIN SHOVE, frame two lands it on black ice,
-// frame three feeds the Warden his chasm, frame four is the payoff.
+// cover previews the CHAIN x3 terrace domino (43 damage, 3 down), frame
+// two lands a chain on black ice, frame three shoves the Warden off his
+// crown into the chasm, frame four is the payoff. Enemy INTENT arrows
+// and pills are live in every frame, computed by the real planner.
 
 export function stageShot(name, game) {
   if (name === 'chain') return stageIceChain(game);
@@ -21,41 +23,70 @@ function place(game, cls, x, y, hp) {
   return unit;
 }
 
-// COVER: Bram is about to shove the Ash Brute INTO the Skitter, dominoing
-// both through the wildfire — CHAIN x2, 26 total, exact preview on the
-// card and a fat arrow spearing through both bodies into the flames.
+function setElevations(state, rows) {
+  state.elevations = rows.map((row) => row.split('').map(Number));
+}
+
+// COVER: Bram stands on the terrace top (elevation 2) and is about to
+// shove the Ash Brute into the Skitter into the Stinger — CHAIN x3. The
+// domino falls off the terrace edge (DROP +4 each) into the wildfire:
+// 11 hit (HIGH GROUND +3) + 32 chain = 43 total, all three foes down,
+// exact preview on the card, fat arrow through all three bodies, and
+// every surviving foe's INTENT telegraphed in red.
 function stageCover(game) {
   const { state } = game;
   game.loadLevel(0);
   state.round = 2;
   state.kills = 1;
-  // Stepping stones in the ford put Bram west of the domino line;
-  // the wildfire tile at (7,3) is the map's own.
+  // Terrace layout for the shot: ridge west, domino shelf at elevation
+  // 1, fire basin at 0. The ford still carves its low channel north and
+  // south of the lane; stepping stones cross it on Bram's row.
+  setElevations(state, [
+    '11122110000',
+    '12222110000',
+    '11222110000',
+    '11221110000',
+    '11121110000',
+    '11221110000',
+    '11111100000',
+  ]);
+  state.tiles[3][3] = 'H'; // Bram's terrace top
   state.tiles[3][4] = '.';
   state.tiles[3][5] = '.';
-  place(game, 'knight', 4, 3, 24);
+  state.tiles[3][6] = '.';
+  // Props fill the basin so no empty green reads at thumbnail size:
+  // pines, a second fire, black ice, a chasm mouth in the corner.
+  state.tiles[0][0] = 'F';
+  state.tiles[0][10] = 'F';
+  state.tiles[1][9] = 'I';
+  state.tiles[2][10] = '*';
+  state.tiles[4][10] = 'F';
+  state.tiles[6][0] = 'F';
+  state.tiles[6][10] = 'O';
+  place(game, 'knight', 3, 3, 24);
   place(game, 'archer', 1, 1, 20);
-  place(game, 'pyro', 3, 4, 15);
+  place(game, 'lancer', 2, 2, 18);
+  place(game, 'pyro', 2, 4, 15);
   place(game, 'frostmender', 2, 5, 21);
-  place(game, 'lancer', 3, 1, 18);
-  place(game, 'brute', 5, 3, 19);
+  place(game, 'brute', 4, 3, 14);
   const skitters = state.units.filter((u) => u.cls === 'skitter');
-  skitters[0].x = 6; skitters[0].y = 3; skitters[0].hp = 14;
-  skitters[1].x = 8; skitters[1].y = 5; skitters[1].hp = 9; skitters[1].burning = 2;
-  place(game, 'stinger', 9, 2, 11);
+  skitters[0].x = 5; skitters[0].y = 3; skitters[0].hp = 14;
+  skitters[1].x = 8; skitters[1].y = 6; skitters[1].hp = 9; skitters[1].burning = 2;
+  place(game, 'stinger', 6, 3, 13);
   place(game, 'hexer', 9, 4, 17);
   game.setActive('knight');
-  state.hover = { x: 5, y: 3 };
-  state.cursor = { x: 5, y: 3 };
+  state.hover = { x: 4, y: 3 };
+  state.cursor = { x: 4, y: 3 };
   state.banner = null;
   return state;
 }
 
-// FRAME TWO (peak action): Wren's arrow pins the Skitter into the Brute
-// on the black ice; the Brute slides off the ice into the chasm. This
-// frame is the real resolved state of that strike — floats, banner,
-// health bars and landing tiles all came out of resolveStrike. The
-// action sits mid-board so the banner never covers the damage floats.
+// FRAME TWO (peak action): Wren shoots downhill from the ridge (HIGH
+// GROUND +3); her arrow pins the Skitter into the Brute on the ice
+// terrace, both drop a level, and the Brute slides off the ice into the
+// chasm — 36 damage, resolved through the real strike code, floats and
+// landing tiles included. The compact banner sits over the top row
+// only, clear of the action.
 function stageIceChain(game) {
   const { state } = game;
   game.loadLevel(1);
@@ -80,12 +111,12 @@ function stageIceChain(game) {
   place(game, 'hexer', 9, 3, 12);
   place(game, 'stinger', 9, 4, 16);
   game.setActive('archer');
-  // Resolve the real strike: 7 hit + crash 3 + crash 3 + chasm 12 = 25.
+  // Resolve the real strike: 10 hit + skitter 7 + brute 19 = 36.
   game.strike('archer', 'skitter');
   state.hasActed = true;
   state.banner = {
     text: 'CHAIN SHOVE ×2!',
-    sub: 'Crash, ice slide, chasm fall — 25 damage from one arrow.',
+    sub: 'Terrace drop, ice slide, chasm fall — 36 damage from one arrow.',
     until: state.time + 999,
   };
   state.hover = { x: 8, y: 4 };
@@ -93,14 +124,15 @@ function stageIceChain(game) {
   return state;
 }
 
-// FRAME THREE: Bram east of the Warden, one shove feeds him the chasm —
-// the boss barely budges, so the preview promises exactly one tile and
-// +12 fall damage.
+// FRAME THREE: Bram on the crown terrace east of the Warden, one shove
+// feeds him the chasm — HIGH GROUND +3 on the hit, +12 fall, 23 total
+// previewed exactly. The Warden's own INTENT pill looms over him.
 function stageWardenShove(game) {
   const { state } = game;
   game.loadLevel(2);
   state.round = 4;
   state.kills = 3;
+  state.tiles[3][7] = 'H'; // crown terrace top
   place(game, 'knight', 7, 3, 17);
   place(game, 'warden', 6, 3, 41);
   place(game, 'archer', 1, 1, 14);

@@ -1,12 +1,14 @@
-// Unit silhouettes (v2): every class reads by shape alone at thumbnail
+// Unit silhouettes (v3): every class reads by shape alone at thumbnail
 // size — shield and plume, bow, pointed fire-hat, frost staff, long
 // lance; horns, spider legs, hood, crossbow, and the Warden looming
-// over his tile. Bodies are drawn ~1.4x tile scale with a dark outline,
-// a soft cast shadow and a thick team ring, so the cast — not the grid
-// — owns the frame. Every body in a previewed chain shove gets an amber
-// ring, so the domino reads before the click.
+// over his tile. Bodies stand on their tile's terrace top (elevation
+// offset included, interpolated while sliding down a drop) at ~1.5x
+// scale with a dark outline, cast shadow and thick team ring. Every
+// body in a previewed chain shove gets an amber ring, and every foe
+// wears its INTENT pill overhead — ⚔ exact damage → target hero — the
+// telegraph the AI will execute.
 
-import { BOARD_X, BOARD_Y, CLASSES, TILE } from './config.js';
+import { BOARD_X, BOARD_Y, CLASSES, ELEV_PX_X, ELEV_PX_Y, TILE, tileElevation } from './config.js';
 
 export function drawUnits(ctx, state, view) {
   const sorted = state.units
@@ -14,30 +16,88 @@ export function drawUnits(ctx, state, view) {
     .slice()
     .sort((a, b) => a.y - b.y);
   for (const unit of sorted) drawUnit(ctx, state, unit, view);
+  drawIntentPills(ctx, state, view);
   drawFloatsAndParticles(ctx, state);
+}
+
+// The telegraph over each foe's head: what it will do next activation,
+// with the exact previewed damage and the hero it targets. Advance and
+// hexfire intents show their destination verb instead.
+function drawIntentPills(ctx, state, view) {
+  if (!view.intents) return;
+  for (const intent of view.intents) {
+    const foe = state.units.find((u) => u.id === intent.unitId && u.hp > 0);
+    if (!foe) continue;
+    const { px, py } = unitPixel(state, foe);
+    let label = null;
+    if (intent.type === 'strike' && intent.targetId) {
+      const target = state.units.find((u) => u.id === intent.targetId);
+      if (!target) continue;
+      const name = CLASSES[target.cls].hero.split(' ').pop().toUpperCase();
+      label = intent.chain >= 2
+        ? `⚔${intent.damage}⛓×${intent.chain}→${name}`
+        : `⚔${intent.damage}→${name}`;
+    } else if (intent.type === 'slam') {
+      label = '💥 SLAM!';
+    } else if (intent.type === 'hexfire') {
+      label = '🔥 HEXFIRE';
+    } else if (intent.type === 'advance' && intent.moveTo
+      && (intent.moveTo.x !== foe.x || intent.moveTo.y !== foe.y)) {
+      const dx = intent.moveTo.x - foe.x;
+      const dy = intent.moveTo.y - foe.y;
+      const arrow = Math.abs(dx) >= Math.abs(dy)
+        ? (dx < 0 ? '◀' : '▶') : (dy < 0 ? '▲' : '▼');
+      label = `${arrow} ADVANCE`;
+    }
+    if (!label) continue;
+    const strong = intent.type === 'strike' || intent.type === 'slam';
+    ctx.save();
+    ctx.font = `900 ${strong ? 15 : 13}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    const w = ctx.measureText(label).width + 16;
+    // Stagger pills by column parity so a domino line of foes does not
+    // print three telegraphs on top of each other.
+    const stagger = (foe.x % 2) * 24;
+    const cy = py - 86 * unitScale(foe) / 1.48 - stagger;
+    ctx.fillStyle = strong ? 'rgba(120,10,10,0.94)' : 'rgba(40,26,34,0.88)';
+    ctx.strokeStyle = strong ? '#ff6b6b' : 'rgba(255,160,150,0.65)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(px - w / 2, cy - 15, w, 27, 9);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(label, px, cy + 5);
+    ctx.restore();
+  }
 }
 
 function unitPixel(state, unit) {
   let x = unit.x;
   let y = unit.y;
+  let elev = tileElevation(state, unit.x, unit.y);
   if (unit.slideFrom) {
     const t = Math.min(1, unit.slideFrom.t);
     const ease = 1 - (1 - t) * (1 - t);
     x = unit.slideFrom.x + (unit.x - unit.slideFrom.x) * ease;
     y = unit.slideFrom.y + (unit.y - unit.slideFrom.y) * ease;
+    // Falling off a terrace: height interpolates with the slide, so a
+    // dropped body visibly descends the cliff face.
+    const fromElev = tileElevation(state, unit.slideFrom.x, unit.slideFrom.y);
+    elev = fromElev + (elev - fromElev) * ease;
   }
   const bob = Math.sin(state.time * 3 + unit.id * 1.9) * 2;
   return {
-    px: BOARD_X + x * TILE + TILE / 2,
-    py: BOARD_Y + y * TILE + TILE / 2 + bob,
+    px: BOARD_X + x * TILE + TILE / 2 - elev * ELEV_PX_X,
+    py: BOARD_Y + y * TILE + TILE / 2 - elev * ELEV_PX_Y + bob,
   };
 }
 
 const UNIT_SCALE = {
-  warden: 1.9, brute: 1.52, knight: 1.42, skitter: 1.34,
+  warden: 2.02, brute: 1.64, knight: 1.54, skitter: 1.45,
 };
 function unitScale(unit) {
-  return UNIT_SCALE[unit.cls] || 1.38;
+  return UNIT_SCALE[unit.cls] || 1.48;
 }
 
 function drawUnit(ctx, state, unit, view) {
@@ -49,7 +109,7 @@ function drawUnit(ctx, state, unit, view) {
     : [];
   const isTarget = chainIds.includes(unit.id);
   const scale = unitScale(unit);
-  const feetY = py + 34;
+  const feetY = py + 37;
 
   // Soft cast shadow, offset from the warm light, then the team ring:
   // gold for heroes, red for foes, thick enough to read at 25% scale.
@@ -523,8 +583,9 @@ function drawFloatsAndParticles(ctx, state) {
   for (const p of state.particles) {
     const age = state.time - p.born;
     if (age > p.life) continue;
-    const px = BOARD_X + p.x * TILE + TILE / 2 + p.vx * age * 46;
-    const py = BOARD_Y + p.y * TILE + TILE / 2 + p.vy * age * 46 + age * age * 90;
+    const pe = tileElevation(state, p.x, p.y);
+    const px = BOARD_X + p.x * TILE + TILE / 2 - pe * ELEV_PX_X + p.vx * age * 46;
+    const py = BOARD_Y + p.y * TILE + TILE / 2 - pe * ELEV_PX_Y + p.vy * age * 46 + age * age * 90;
     ctx.globalAlpha = 1 - age / p.life;
     ctx.fillStyle = p.color;
     ctx.beginPath();
@@ -536,8 +597,9 @@ function drawFloatsAndParticles(ctx, state) {
   for (const f of state.floats) {
     const age = state.time - f.born;
     if (age > f.life) continue;
-    const px = BOARD_X + f.x * TILE + TILE / 2 + ((f.rise % 3) - 1) * 30;
-    const py = BOARD_Y + f.y * TILE + 2 - age * 42 - f.rise * 27;
+    const fe = tileElevation(state, f.x, f.y);
+    const px = BOARD_X + f.x * TILE + TILE / 2 - fe * ELEV_PX_X + ((f.rise % 3) - 1) * 56;
+    const py = BOARD_Y + f.y * TILE + 2 - fe * ELEV_PX_Y - age * 42 - f.rise * 36;
     ctx.globalAlpha = Math.min(1, (f.life - age) * 2.4);
     ctx.font = '900 30px system-ui, sans-serif';
     ctx.lineWidth = 7;

@@ -2,7 +2,10 @@
 // in initiative order; a hero activation is move-then-strike in any order,
 // every strike shoves, a shoved body crashes into the next body and
 // CHAIN SHOVES it onward, and the ground (fire, ford, ice, chasm, wall)
-// does the real damage. Clear three maps; the Warden waits on the third.
+// does the real damage. v3: the battlefield is terraced — strike downhill
+// for HIGH GROUND damage, shove foes off terrace edges for DROP damage —
+// and every foe telegraphs its INTENT, which the AI then executes as
+// shown. Clear three maps; the Warden waits on the third.
 //
 // ?seed=N fixes the dice. ?shot=cover|chain|boss|victory stages a real
 // mid-battle frame for screenshots and sets window.__shotReady.
@@ -17,7 +20,7 @@ import {
   applyDamage, applyShoveSegments, igniteTile, previewStrike, pushFloat,
   resolveStrike, simulateShove, spawnBurst, spreadFire,
 } from './combat.js';
-import { planEnemyActivation } from './enemy-ai.js';
+import { computeIntents, planEnemyActivation } from './enemy-ai.js';
 import { drawAtmosphere, drawBoard, drawShoveArrow } from './render-board.js';
 import { drawUnits } from './render-units.js';
 import { BUTTONS, drawBackdrop, drawHud } from './render-hud.js';
@@ -41,6 +44,8 @@ const state = {
   levelIndex: 0,
   level: LEVELS[0],
   tiles: [],
+  elevations: [],
+  intents: [],
   units: [],
   queue: [],
   queueIndex: 0,
@@ -78,6 +83,8 @@ function loadLevel(index) {
   state.levelIndex = index;
   state.level = LEVELS[index];
   state.tiles = state.level.rows.map((row) => row.split(''));
+  state.elevations = (state.level.elevations || [])
+    .map((row) => row.split('').map(Number));
   nextId = 1;
   state.units = [
     ...state.level.heroes.map((spec) => makeUnit('hero', spec)),
@@ -98,7 +105,15 @@ function loadLevel(index) {
     sub: state.level.hint,
     until: state.time + 2.2,
   };
+  refreshIntents();
   beginActivation(true);
+}
+
+// Recompute every foe's telegraphed intent from the live board. Called
+// after each hero action and each enemy activation, so the arrows always
+// promise what the AI will actually do next.
+function refreshIntents() {
+  state.intents = computeIntents(state);
 }
 
 function activeUnit() {
@@ -204,6 +219,7 @@ function advanceQueue() {
 function endActivation() {
   if (checkEnd()) return;
   advanceQueue();
+  refreshIntents();
   beginActivation();
 }
 
@@ -240,6 +256,7 @@ function heroMove(tile) {
   if (unit.cls === 'lancer' && unit.movedTiles >= 3) {
     pushFloat(state, unit, 'CHARGE READY +4', '#d8b4fe');
   }
+  refreshIntents();
   if (!checkEnd()) maybeAutoEnd();
   return true;
 }
@@ -258,6 +275,7 @@ function heroStrike(target) {
   } else {
     sfx.miss();
   }
+  refreshIntents();
   if (!checkEnd()) maybeAutoEnd();
   return true;
 }
@@ -368,6 +386,7 @@ function useAbility(tile) {
   unit.abilityReadyRound = state.round + 3;
   state.hasActed = true;
   state.abilityMode = false;
+  refreshIntents();
   if (!checkEnd()) maybeAutoEnd();
   return true;
 }
@@ -376,7 +395,15 @@ function useAbility(tile) {
 
 function runEnemyActivation(enemy) {
   if (enemy.hp <= 0 || checkEnd()) return;
-  const plan = planEnemyActivation(state, enemy);
+  // Execute the telegraphed intent exactly as shown; only replan if the
+  // promised target is already down (the telegraph was broken for it).
+  const shown = state.intents.find((i) => i.unitId === enemy.id);
+  let plan = shown ? shown.plan : null;
+  if (plan && plan.type === 'strike') {
+    const target = state.units.find((u) => u.id === plan.targetId);
+    if (!target || target.hp <= 0) plan = null;
+  }
+  if (!plan) plan = planEnemyActivation(state, enemy);
   if (plan.type === 'slam') {
     state.banner = { text: 'WARDEN SLAM!', sub: 'Everyone adjacent is shoved.', until: state.time + 1.3 };
     for (const hero of plan.targets) resolveStrike(state, enemy, hero);
@@ -435,6 +462,7 @@ function currentView() {
     previewTarget: null,
     abilityMode: state.abilityMode,
     hasActed: state.hasActed,
+    intents: state.intents,
     showHelp: state.showHelp,
   };
   if (active && active.side === 'hero' && state.phase === 'hero') {
@@ -450,12 +478,15 @@ function currentView() {
       }
     }
     const focus = state.hover || state.cursor;
+    // (move tiles hide below once a strike preview is up)
     if (focus && !state.hasActed && !state.abilityMode) {
       const target = unitAt(state, focus.x, focus.y);
       if (target && target.side === 'enemy'
         && canAttackFrom(state, active, active.x, active.y, target)) {
         view.previewTarget = target;
         view.preview = previewStrike(state, active, target);
+        // Focus: with a strike previewed, the move-range wash is noise.
+        view.moveTiles = null;
       }
     }
   }
@@ -491,7 +522,7 @@ function inButton(px, py, button) {
 
 createInput(canvas, {
   onHover(px, py) {
-    const tile = tileAtPixel(px, py);
+    const tile = tileAtPixel(px, py, state);
     state.hover = tile;
     if (tile) state.cursor = tile;
   },
@@ -508,7 +539,7 @@ createInput(canvas, {
       if (state.phase === 'hero') useAbility(null);
       return;
     }
-    confirmTile(tileAtPixel(px, py));
+    confirmTile(tileAtPixel(px, py, state));
   },
   onCursorMove(dx, dy) {
     state.cursor = {
@@ -567,6 +598,7 @@ const game = {
     return resolveStrike(state, attacker, target, { guaranteed: true });
   },
   actions: { heroMove, heroStrike, useAbility, endActivation, confirmTile },
+  refreshIntents,
   activeUnit,
 };
 window.__cinderward = game;
@@ -575,6 +607,7 @@ loadLevel(0);
 if (shotName) {
   stageShot(shotName, game);
   state.timers = [];
+  refreshIntents();
 }
 
 let last = performance.now();

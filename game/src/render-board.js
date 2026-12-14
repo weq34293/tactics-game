@@ -1,14 +1,19 @@
-// Painting the ground (v2): every terrain gets gradient light, texture
-// and props so no tile reads as a flat chessboard square at thumbnail
-// size — embergrass with tufts, flowers and stones; layered pines;
-// a highland plateau with cliff strata; fordwater with foam and sparkle;
-// wildfire with glow and a white-hot core; black ice with shine and
-// cracks; a chasm with depth, rim rock and fog; basalt walls as 3D
-// blocks. Grid lines are weakened to a whisper. Move tiles glow blue,
-// attack tiles glow red, and the shove plan gets a fat amber arrow that
-// runs THROUGH every body in the chain, labelled CHAIN xN.
+// Painting the ground (v3): an extruded terrace diorama. Every tile's top
+// face is raised by exactly its rule elevation (config.tileOffset) and
+// the drop to lower neighbours is filled with strata cliff faces, so the
+// board reads as stacked plateaus falling to a hazard basin — and the
+// height you see is the height the damage rules use. The whole board
+// sits on a thick earth slab. Terrain keeps its v2 texture and props
+// (tufts, pines, foam, flame glow, ice cracks, chasm fog, basalt blocks)
+// with grid lines weakened to a whisper. Enemy INTENT arrows are drawn
+// on the ground under the units; the shove plan gets a fat amber arrow
+// through every body in the chain, labelled CHAIN xN, with HIGH GROUND
+// and DROP pills when height is part of the damage.
 
-import { BOARD_X, BOARD_Y, COLS, ROWS, TILE, VIEW_H, VIEW_W } from './config.js';
+import {
+  BOARD_X, BOARD_Y, COLS, ELEV_PX_X, ELEV_PX_Y, ROWS, TILE, VIEW_H, VIEW_W,
+  tileElevation, tileTopLeft,
+} from './config.js';
 import { terrainAt } from './board.js';
 
 // [top light, bottom shade] per terrain — one warm light source, top-left.
@@ -33,32 +38,241 @@ function hash(x, y, salt = 0) {
 
 export function drawBoard(ctx, state, view) {
   const t = state.time;
+  drawSlab(ctx);
+  // Pass 1: top faces, raised by elevation, north row first.
   for (let y = 0; y < ROWS; y++) {
     for (let x = 0; x < COLS; x++) {
       const code = terrainAt(state, x, y);
-      const px = BOARD_X + x * TILE;
-      const py = BOARD_Y + y * TILE;
+      const { px, py } = tileTopLeft(state, x, y);
+      const elev = tileElevation(state, x, y);
       const [top, bottom] = GROUND[code];
       const grad = ctx.createLinearGradient(px, py, px + TILE * 0.4, py + TILE);
       grad.addColorStop(0, top);
       grad.addColorStop(1, bottom);
       ctx.fillStyle = grad;
       ctx.fillRect(px, py, TILE, TILE);
-      // Whisper of checker so movement counting still works.
+      // Elevation tint: terrace tops catch warm light, the basin cools.
+      if (elev >= 2) {
+        ctx.fillStyle = 'rgba(255,214,140,0.16)';
+        ctx.fillRect(px, py, TILE, TILE);
+      } else if (elev <= 0 && code !== 'O') {
+        ctx.fillStyle = 'rgba(10,24,48,0.14)';
+        ctx.fillRect(px, py, TILE, TILE);
+      }
       if ((x + y) % 2) {
-        ctx.fillStyle = 'rgba(255,244,200,0.05)';
+        ctx.fillStyle = 'rgba(255,244,200,0.045)';
         ctx.fillRect(px, py, TILE, TILE);
       }
       drawTerrain(ctx, code, px, py, x, y, t);
-      // Bevel: lit top edge, soft dark seam — tiles feel laid, not drawn.
-      ctx.fillStyle = 'rgba(255,255,240,0.07)';
-      ctx.fillRect(px, py, TILE, 2);
-      ctx.strokeStyle = 'rgba(6,14,10,0.30)';
+      // Lit rim on the top face so raised tiles separate from the basin.
+      ctx.fillStyle = 'rgba(255,246,220,0.13)';
+      ctx.fillRect(px, py, TILE, 2.5);
+      ctx.strokeStyle = 'rgba(6,14,10,0.20)';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(px + 0.75, py + 0.75, TILE - 1.5, TILE - 1.5);
     }
   }
+  // Pass 2: cliff faces where a tile stands above its south/east
+  // neighbour — drawn over the lower tile's edge, as real depth would.
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      drawCliffs(ctx, state, x, y);
+    }
+  }
+  drawIntents(ctx, state, view);
   drawRangeOverlays(ctx, state, view);
+}
+
+// The diorama slab: the whole battlefield is a thick slice of earth,
+// strata on its south face, shadow pooling underneath.
+function drawSlab(ctx) {
+  const bx = BOARD_X;
+  const by = BOARD_Y;
+  const bw = COLS * TILE;
+  const bh = ROWS * TILE;
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  ctx.beginPath();
+  ctx.ellipse(bx + bw / 2 + 10, by + bh + 22, bw / 2 + 26, 20, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // East face.
+  ctx.fillStyle = '#2e1d10';
+  ctx.beginPath();
+  ctx.moveTo(bx + bw, by + 6);
+  ctx.lineTo(bx + bw + 12, by + 18);
+  ctx.lineTo(bx + bw + 12, by + bh + 18);
+  ctx.lineTo(bx + bw, by + bh);
+  ctx.closePath();
+  ctx.fill();
+  // South face with strata bands.
+  const grad = ctx.createLinearGradient(0, by + bh, 0, by + bh + 19);
+  grad.addColorStop(0, '#7a5636');
+  grad.addColorStop(0.45, '#54381f');
+  grad.addColorStop(1, '#2e1d10');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.moveTo(bx, by + bh);
+  ctx.lineTo(bx + bw, by + bh);
+  ctx.lineTo(bx + bw + 12, by + bh + 18);
+  ctx.lineTo(bx + 12, by + bh + 18);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(20,12,5,0.65)';
+  ctx.lineWidth = 2;
+  for (const k of [0.36, 0.68]) {
+    ctx.beginPath();
+    ctx.moveTo(bx + 12 * k, by + bh + 18 * k);
+    ctx.lineTo(bx + bw + 12 * k, by + bh + 18 * k);
+    ctx.stroke();
+  }
+  // Rock flecks in the strata.
+  ctx.fillStyle = 'rgba(210,180,140,0.5)';
+  for (let i = 0; i < 26; i++) {
+    const fx = bx + 24 + hash(i, 31, 7) * (bw - 40);
+    const fy = by + bh + 4 + hash(i, 37, 9) * 12;
+    ctx.beginPath();
+    ctx.ellipse(fx, fy, 5 + hash(i, 41, 3) * 7, 2.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+const CLIFF = {
+  I: ['#9fd4ec', '#5d93b5'],
+  '~': ['#155e7d', '#0a3448'],
+  O: ['#2a3247', '#10141f'],
+  '*': ['#6e3418', '#38180a'],
+};
+function cliffColors(code) {
+  return CLIFF[code] || ['#8a653c', '#4a3018'];
+}
+
+// South and east faces of one tile where it stands above its neighbour.
+function drawCliffs(ctx, state, x, y) {
+  const code = terrainAt(state, x, y);
+  const elev = tileElevation(state, x, y);
+  const { px, py } = tileTopLeft(state, x, y);
+  const [light, dark] = cliffColors(code);
+  const south = y + 1 < ROWS ? tileElevation(state, x, y + 1) : elev - 1;
+  if (elev > south) {
+    const d = elev - south;
+    const dropY = d * ELEV_PX_Y;
+    const dropX = d * ELEV_PX_X;
+    // Soft shadow the cliff throws onto the lower tile.
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.fillRect(px + dropX, py + TILE + dropY, TILE, 7);
+    const grad = ctx.createLinearGradient(0, py + TILE, 0, py + TILE + dropY);
+    grad.addColorStop(0, light);
+    grad.addColorStop(1, dark);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(px, py + TILE);
+    ctx.lineTo(px + TILE, py + TILE);
+    ctx.lineTo(px + TILE + dropX, py + TILE + dropY);
+    ctx.lineTo(px + dropX, py + TILE + dropY);
+    ctx.closePath();
+    ctx.fill();
+    // Strata lines + a grass lip hanging over the edge.
+    ctx.strokeStyle = 'rgba(24,14,6,0.55)';
+    ctx.lineWidth = 1.8;
+    for (let i = 1; i <= d; i++) {
+      const ly = py + TILE + (dropY / (d + 0.5)) * i;
+      ctx.beginPath();
+      ctx.moveTo(px + dropX * (i / (d + 0.5)), ly);
+      ctx.lineTo(px + TILE + dropX * (i / (d + 0.5)), ly);
+      ctx.stroke();
+    }
+    if (code === '.' || code === 'F' || code === 'H') {
+      ctx.fillStyle = code === 'H' ? '#c9a45c' : '#3f7d46';
+      for (let i = 0; i < 7; i++) {
+        const gx = px + 6 + hash(x, y, 120 + i) * (TILE - 12);
+        ctx.beginPath();
+        ctx.moveTo(gx, py + TILE);
+        ctx.lineTo(gx + 4, py + TILE + 6 + hash(x, y, 130 + i) * 5);
+        ctx.lineTo(gx + 8, py + TILE);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+  const east = x + 1 < COLS ? tileElevation(state, x + 1, y) : elev - 1;
+  if (elev > east) {
+    const d = elev - east;
+    const dropY = d * ELEV_PX_Y;
+    const dropX = d * ELEV_PX_X;
+    ctx.fillStyle = dark;
+    ctx.beginPath();
+    ctx.moveTo(px + TILE, py);
+    ctx.lineTo(px + TILE + dropX, py + dropY);
+    ctx.lineTo(px + TILE + dropX, py + TILE + dropY);
+    ctx.lineTo(px + TILE, py + TILE);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(px + TILE + dropX, py + dropY, 6, TILE);
+  }
+}
+
+// Enemy INTENT on the ground: dashed red arrows from each foe to the hero
+// it will strike (or the tile it will advance to / ignite), under the
+// units so bodies stay readable. The pill above each head (render-units)
+// carries the exact damage.
+export function drawIntents(ctx, state, view) {
+  if (!view.intents) return;
+  const centerOf = (tx, ty, lift = 26) => {
+    const { px, py } = tileTopLeft(state, tx, ty);
+    return { x: px + TILE / 2, y: py + TILE / 2 - lift };
+  };
+  for (const intent of view.intents) {
+    const foe = state.units.find((u) => u.id === intent.unitId && u.hp > 0);
+    if (!foe) continue;
+    const from = centerOf(foe.x, foe.y, 30);
+    let to = null;
+    let strong = false;
+    if ((intent.type === 'strike' || intent.type === 'slam') && intent.targetId) {
+      const target = state.units.find((u) => u.id === intent.targetId && u.hp > 0);
+      if (target) { to = centerOf(target.x, target.y, 30); strong = true; }
+    } else if (intent.moveTo
+      && (intent.moveTo.x !== foe.x || intent.moveTo.y !== foe.y)) {
+      to = centerOf(intent.moveTo.x, intent.moveTo.y, 6);
+      strong = intent.type === 'hexfire';
+    }
+    if (!to) continue;
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const len = Math.hypot(dx, dy) || 1;
+    if (len < 30) continue;
+    const ux = dx / len;
+    const uy = dy / len;
+    const start = { x: from.x + ux * 34, y: from.y + uy * 34 };
+    const end = { x: to.x - ux * 30, y: to.y - uy * 30 };
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.setLineDash([9, 7]);
+    for (const [color, width] of [
+      ['rgba(30,4,4,0.75)', strong ? 7 : 5],
+      [strong ? 'rgba(255,64,64,0.92)' : 'rgba(255,120,110,0.55)', strong ? 4 : 3],
+    ]) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(start.x, start.y);
+      ctx.lineTo(end.x, end.y);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    const angle = Math.atan2(uy, ux);
+    const size = strong ? 15 : 11;
+    ctx.fillStyle = strong ? '#ff4040' : 'rgba(255,120,110,0.7)';
+    ctx.strokeStyle = 'rgba(30,4,4,0.8)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(end.x + Math.cos(angle) * size * 0.7, end.y + Math.sin(angle) * size * 0.7);
+    ctx.lineTo(end.x + Math.cos(angle + 2.6) * size, end.y + Math.sin(angle + 2.6) * size);
+    ctx.lineTo(end.x + Math.cos(angle - 2.6) * size, end.y + Math.sin(angle - 2.6) * size);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 function drawTerrain(ctx, code, px, py, x, y, t) {
@@ -443,8 +657,7 @@ function drawRangeOverlays(ctx, state, view) {
   const pulse = 0.5 + Math.sin(state.time * 4) * 0.12;
   if (view.moveTiles) {
     for (const tile of view.moveTiles) {
-      const px = BOARD_X + tile.x * TILE;
-      const py = BOARD_Y + tile.y * TILE;
+      const { px, py } = tileTopLeft(state, tile.x, tile.y);
       ctx.fillStyle = `rgba(56,150,255,${0.17 + pulse * 0.11})`;
       ctx.fillRect(px + 3, py + 3, TILE - 6, TILE - 6);
       ctx.strokeStyle = 'rgba(150,210,255,0.8)';
@@ -458,8 +671,7 @@ function drawRangeOverlays(ctx, state, view) {
   }
   if (view.attackTiles) {
     for (const tile of view.attackTiles) {
-      const px = BOARD_X + tile.x * TILE;
-      const py = BOARD_Y + tile.y * TILE;
+      const { px, py } = tileTopLeft(state, tile.x, tile.y);
       ctx.fillStyle = 'rgba(255,64,64,0.15)';
       ctx.fillRect(px + 3, py + 3, TILE - 6, TILE - 6);
       ctx.strokeStyle = `rgba(255,70,70,${pulse + 0.4})`;
@@ -469,8 +681,7 @@ function drawRangeOverlays(ctx, state, view) {
   }
   if (view.abilityTiles) {
     for (const tile of view.abilityTiles) {
-      const px = BOARD_X + tile.x * TILE;
-      const py = BOARD_Y + tile.y * TILE;
+      const { px, py } = tileTopLeft(state, tile.x, tile.y);
       ctx.strokeStyle = 'rgba(255,190,60,0.95)';
       ctx.lineWidth = 5;
       ctx.setLineDash([10, 7]);
@@ -479,15 +690,13 @@ function drawRangeOverlays(ctx, state, view) {
     }
   }
   if (view.hover) {
-    const px = BOARD_X + view.hover.x * TILE;
-    const py = BOARD_Y + view.hover.y * TILE;
+    const { px, py } = tileTopLeft(state, view.hover.x, view.hover.y);
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 4;
     ctx.strokeRect(px + 2, py + 2, TILE - 4, TILE - 4);
   }
   if (view.cursor) {
-    const px = BOARD_X + view.cursor.x * TILE;
-    const py = BOARD_Y + view.cursor.y * TILE;
+    const { px, py } = tileTopLeft(state, view.cursor.x, view.cursor.y);
     ctx.strokeStyle = '#ffe066';
     ctx.lineWidth = 4;
     const c = 18;
@@ -510,10 +719,10 @@ export function drawShoveArrow(ctx, state, view) {
   const segs = shove.segments;
   const moved = segs.some((s) => s.endX !== s.fromX || s.endY !== s.fromY);
   if (!moved && !shove.notes.length) return;
-  const center = (tx, ty) => ({
-    x: BOARD_X + tx * TILE + TILE / 2,
-    y: BOARD_Y + ty * TILE + TILE / 2 - 44,
-  });
+  const center = (tx, ty) => {
+    const { px, py } = tileTopLeft(state, tx, ty);
+    return { x: px + TILE / 2, y: py + TILE / 2 - 46 };
+  };
   const points = segs.map((s) => center(s.fromX, s.fromY));
   const last = segs[segs.length - 1];
   points.push(center(last.endX, last.endY));
@@ -521,8 +730,9 @@ export function drawShoveArrow(ctx, state, view) {
 
   // Landing rings under every body the chain moves.
   for (const seg of segs) {
-    const ex = BOARD_X + seg.endX * TILE + TILE / 2;
-    const ey = BOARD_Y + seg.endY * TILE + TILE / 2 + 30;
+    const top = tileTopLeft(state, seg.endX, seg.endY);
+    const ex = top.px + TILE / 2;
+    const ey = top.py + TILE / 2 + 32;
     ctx.strokeStyle = 'rgba(255,183,3,0.95)';
     ctx.lineWidth = 4;
     ctx.beginPath();
@@ -561,18 +771,28 @@ export function drawShoveArrow(ctx, state, view) {
   });
   ctx.restore();
 
-  // Labels: CHAIN xN mid-arrow, terrain payoff at the end.
+  // Labels: CHAIN xN mid-arrow, terrain payoff at the end, and the height
+  // story — HIGH GROUND over the attacker, DROP where bodies fall.
   const payoff = shove.notes.find((n) => /FIRE|CHASM|CRUSH|ICE/.test(n));
   if (shove.chain >= 2) {
     const mid = points[Math.floor(points.length / 2)];
-    drawPill(ctx, `⛓ CHAIN ×${shove.chain}`, mid.x - 18, mid.y - 62, '#ffb703', '#2a1500', 27);
+    drawPill(ctx, `⛓ CHAIN ×${shove.chain}`, mid.x - 18, mid.y - 92, '#ffb703', '#2a1500', 29);
+  }
+  if (view.preview.heightBonus > 0 && view.active) {
+    const at = center(view.active.x, view.active.y);
+    drawPill(ctx, `▲ HIGH GROUND +${view.preview.heightBonus}`, at.x, at.y - 132,
+      'rgba(122,74,18,0.96)', '#ffe9a8', 21);
+  }
+  const end = points[points.length - 1];
+  if (view.preview.dropDamage > 0) {
+    drawPill(ctx, `▼ DROP +${view.preview.dropDamage}`, end.x, end.y - 76,
+      'rgba(70,40,110,0.96)', '#e9d5ff', 22);
   }
   if (payoff) {
     const label = payoff
       .replace('INTO THE FIRE', 'FIRE')
       .replace('CHASM FALL', 'CHASM');
-    const end = points[points.length - 1];
-    drawPill(ctx, label, end.x, end.y - 38, 'rgba(140,24,0,0.95)', '#ffe9a8', 24);
+    drawPill(ctx, label, end.x, end.y - 40, 'rgba(140,24,0,0.95)', '#ffe9a8', 24);
   }
 }
 

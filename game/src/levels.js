@@ -3,6 +3,10 @@
 // chasm, map 3 the Warden on his crown of basalt, where only a chasm
 // shove truly hurts him. Enemy starts are paired up on purpose: domino
 // lines are there for the player who spots them.
+// v3 terraces: every map is an extruded diorama with a real elevation
+// map (digits 0-2). A ridge (2) falls to a hazard basin (0): take the
+// ridge, strike downhill (+3/level), and shove the ash band off the
+// terrace edge (DROP +4/level) into fire, ice and chasm.
 // Legend: . embergrass  F pinewood  H highland  ~ fordwater  * wildfire
 //         I black ice   O chasm     # basalt wall
 
@@ -10,7 +14,7 @@ export const LEVELS = [
   {
     name: '1 · EMBER FORD',
     objective: 'DEFEAT THE ASH BAND',
-    hint: 'Every hit SHOVES — slam foes into each other: CHAIN SHOVE!',
+    hint: 'CHAIN SHOVE ×3: take the ridge, domino foes off the terrace!',
     rows: [
       '..F....F...',
       '.H..~~..F..',
@@ -19,6 +23,15 @@ export const LEVELS = [
       '....~~..F..',
       '..H....##..',
       '...F.......',
+    ],
+    elevations: [
+      '11121121000',
+      '11121121000',
+      '01121121000',
+      '11121121000',
+      '11121121000',
+      '11121122000',
+      '01121121000',
     ],
     heroes: [
       { cls: 'knight', x: 3, y: 3 },
@@ -38,7 +51,7 @@ export const LEVELS = [
   {
     name: '2 · THE BLACK ICE',
     objective: 'CROSS AND CLEAR THE ICE',
-    hint: 'Shoves slide on ice. The chasm is hungry.',
+    hint: 'Enemy INTENT is telegraphed. Slide them off the ice terrace.',
     rows: [
       '..F..II..F.',
       '.H...II....',
@@ -47,6 +60,15 @@ export const LEVELS = [
       '....II...F.',
       '..H..II.##.',
       '...F..I....',
+    ],
+    elevations: [
+      '11121121000',
+      '11121121000',
+      '01121121000',
+      '11121121000',
+      '11121121000',
+      '11121122000',
+      '01121121000',
     ],
     heroes: [
       { cls: 'knight', x: 3, y: 3 },
@@ -67,7 +89,7 @@ export const LEVELS = [
   {
     name: '3 · THE WARDEN’S CROWN',
     objective: 'DEFEAT THE WARDEN',
-    hint: 'He shrugs off shoves. Feed him the chasm.',
+    hint: 'The Warden holds the crown. Shove him down into the chasm.',
     rows: [
       '..F..##..F.',
       '.H......H..',
@@ -76,6 +98,15 @@ export const LEVELS = [
       '....OO.....',
       '..H.....*..',
       '...F..**...',
+    ],
+    elevations: [
+      '11110022222',
+      '11110022222',
+      '11110012222',
+      '11110012222',
+      '11110012222',
+      '11110022222',
+      '11110022222',
     ],
     heroes: [
       { cls: 'knight', x: 3, y: 3 },

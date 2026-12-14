@@ -5,8 +5,16 @@
 // When advancing, foes also refuse to stand in a domino line: directly
 // behind an ally with a hero lined up on the far side is where chain
 // shoves are born, and the band has learned not to gift-wrap them.
+//
+// INTENT (v3): every foe telegraphs its next activation — target, exact
+// previewed damage, move destination — computed by the same planner that
+// will execute it. main.js stores these intents, renders the arrows and
+// pills, and runEnemyActivation executes the stored plan instead of
+// replanning, so the telegraph is a promise the AI keeps. Intents are
+// refreshed after every hero action, so breaking a telegraph (shoving
+// the foe, killing its target's line) visibly rewrites it.
 
-import { canAttackFrom, livingUnits, moveRange, terrainAt } from './board.js';
+import { canAttackFrom, livingUnits, moveRange, terrainAt, tileElevation } from './board.js';
 import { previewStrike } from './combat.js';
 
 // Net value of a previewed strike for the enemy side: damage to heroes
@@ -55,6 +63,10 @@ export function dominoDanger(state, enemy, tile) {
         && Math.abs(h.x - tile.x) + Math.abs(h.y - tile.y) <= 3,
     );
     if (!heroAhead) continue;
+    // A terrace edge at your back is a DROP waiting to happen.
+    const fall = tileElevation(state, tile.x, tile.y)
+      - tileElevation(state, tile.x + dx, tile.y + dy);
+    if (fall > 0 && behind !== 'O') danger += fall * 3.5;
     if (behind === 'O') danger += 7;
     if (behind === '*') danger += 4;
     if (behind === '#') danger += 1.5;
@@ -115,6 +127,7 @@ export function planEnemyActivation(state, enemy) {
     const ground = terrainAt(state, tile.x, tile.y);
     if (ground === 'F') score += 2;
     if (ground === 'H') score += 2;
+    score += tileElevation(state, tile.x, tile.y) * 1.6; // hold the terrace
     if (ground === '*') score -= 10;
     score -= dominoDanger(state, enemy, tile);
     if (score > bestScore) {
@@ -123,4 +136,39 @@ export function planEnemyActivation(state, enemy) {
     }
   }
   return { type: 'advance', moveTo: bestTile };
+}
+
+// The telegraph for one foe: its plan plus what the HUD needs to draw it —
+// kind, target hero, exact previewed total damage, destination tile.
+export function intentFor(state, enemy) {
+  const plan = planEnemyActivation(state, enemy);
+  const intent = {
+    unitId: enemy.id, cls: enemy.cls, type: plan.type, plan,
+    targetId: plan.targetId ?? null,
+    moveTo: plan.moveTo ? { x: plan.moveTo.x, y: plan.moveTo.y } : null,
+    damage: 0, chain: 1,
+  };
+  if (plan.type === 'strike') {
+    const target = state.units.find((u) => u.id === plan.targetId);
+    if (target) {
+      const ghost = {
+        ...enemy, x: plan.moveTo.x, y: plan.moveTo.y,
+        movedTiles: plan.moveTo.cost || 0,
+      };
+      const preview = previewStrike(state, ghost, target);
+      intent.damage = preview.total;
+      intent.chain = preview.shove.chain;
+      intent.targetName = target.cls;
+    }
+  } else if (plan.type === 'slam') {
+    intent.damage = plan.targets.length * 11;
+    intent.targetId = plan.targets[0]?.id ?? null;
+  } else if (plan.type === 'hexfire') {
+    intent.moveTo = { x: plan.x, y: plan.y };
+  }
+  return intent;
+}
+
+export function computeIntents(state) {
+  return livingUnits(state, 'enemy').map((enemy) => intentFor(state, enemy));
 }

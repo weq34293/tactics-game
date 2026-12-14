@@ -2,7 +2,9 @@
 // costs), attack ranges (Manhattan ring, highland extends it) and the
 // initiative queue that drives the turn-order strip.
 
-import { CLASSES, COLS, ROWS, TERRAIN, key, manhattan } from './config.js';
+import { CLASSES, COLS, ROWS, TERRAIN, key, manhattan, tileElevation } from './config.js';
+
+export { tileElevation };
 
 export function terrainAt(state, x, y) {
   if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return '#';
@@ -38,8 +40,12 @@ export function moveRange(state, unit) {
       const nx = cur.x + dx;
       const ny = cur.y + dy;
       if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
-      const step = TERRAIN[terrainAt(state, nx, ny)].moveCost;
-      if (step >= 99) continue;
+      const groundCost = TERRAIN[terrainAt(state, nx, ny)].moveCost;
+      if (groundCost >= 99) continue;
+      // Terraces are real: climbing a level costs an extra move point,
+      // descending is free — take the ridge, then shove them off it.
+      const climb = Math.max(0, tileElevation(state, nx, ny) - tileElevation(state, cur.x, cur.y));
+      const step = groundCost + climb;
       const occupant = unitAt(state, nx, ny);
       if (occupant && occupant.side !== unit.side) continue;
       const nc = cur.c + step;
@@ -72,10 +78,10 @@ export function pathTo(range, unit, tx, ty) {
 }
 
 // Attack ring from a position: tiles between rangeMin and rangeMax away.
-// Standing on highland stretches the far edge by one.
+// Standing on a terrace top (elevation 2+) stretches the far edge by one.
 export function attackRangeFrom(state, unit, fromX, fromY) {
   const cls = CLASSES[unit.cls];
-  const bonus = terrainAt(state, fromX, fromY) === 'H' && cls.rangeMax > 1 ? 1 : 0;
+  const bonus = tileElevation(state, fromX, fromY) >= 2 && cls.rangeMax > 1 ? 1 : 0;
   const tiles = [];
   for (let y = 0; y < ROWS; y++) {
     for (let x = 0; x < COLS; x++) {
@@ -88,7 +94,7 @@ export function attackRangeFrom(state, unit, fromX, fromY) {
 
 export function canAttackFrom(state, unit, fromX, fromY, target) {
   const cls = CLASSES[unit.cls];
-  const bonus = terrainAt(state, fromX, fromY) === 'H' && cls.rangeMax > 1 ? 1 : 0;
+  const bonus = tileElevation(state, fromX, fromY) >= 2 && cls.rangeMax > 1 ? 1 : 0;
   const d = manhattan({ x: fromX, y: fromY }, target);
   return d >= cls.rangeMin && d <= cls.rangeMax + bonus;
 }

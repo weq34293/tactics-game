@@ -8,9 +8,15 @@
 // third body), and the first body follows through into the vacated tile.
 // One good shove can domino two or three foes into the terrain. The
 // preview simulates the whole chain exactly, segment by segment, so the
-// card can promise "CHAIN x2 — 26 total" and the strike delivers it.
+// card can promise "CHAIN x3 — 43 total" and the strike delivers it.
+//
+// HEIGHT (v3): terraces are rules. Striking downhill adds +3 damage per
+// level of elevation advantage (uphill strikes lose 2 per level), and a
+// shoved body that falls to a lower terrace takes DROP +4 per level —
+// dominoing a foe off the ridge into the fire is the cover play. The
+// chasm's own +12 already prices its fall, so drops into it don't stack.
 
-import { CLASSES, TERRAIN } from './config.js';
+import { CLASSES, DROP_PER_LEVEL, HIGH_GROUND_PER_LEVEL, TERRAIN, UPHILL_PER_LEVEL, tileElevation } from './config.js';
 import { setTerrain, terrainAt, unitAt } from './board.js';
 
 export const CRASH_DAMAGE = 3;
@@ -72,6 +78,15 @@ export function simulateShove(state, attacker, target, distance) {
     let { x, y } = start;
     let slid = false;
     let fell = false;
+    // Terrace drop: falling to lower ground hurts, per level fallen.
+    const noteDrop = (fromX, fromY, toX, toY) => {
+      if (terrainAt(state, toX, toY) === 'O') return;
+      const fall = tileElevation(state, fromX, fromY) - tileElevation(state, toX, toY);
+      if (fall > 0) {
+        seg.damage += DROP_PER_LEVEL * fall;
+        seg.notes.push(`DROP +${DROP_PER_LEVEL * fall}`);
+      }
+    };
     while (steps > 0 && !fell) {
       const nx = x + dir.dx;
       const ny = y + dir.dy;
@@ -100,6 +115,7 @@ export function simulateShove(state, attacker, target, distance) {
         }
         // Follow through into the vacated tile, then keep any momentum
         // the crash did not spend.
+        noteDrop(x, y, nx, ny);
         x = nx;
         y = ny;
         steps--;
@@ -121,6 +137,7 @@ export function simulateShove(state, attacker, target, distance) {
         }
         continue;
       }
+      noteDrop(x, y, nx, ny);
       x = nx;
       y = ny;
       steps--;
@@ -176,9 +193,17 @@ export function previewStrike(state, attacker, target) {
   const targetGround = TERRAIN[terrainAt(state, target.x, target.y)];
   let damage = cls.damage;
   const reasons = [];
-  if (terrainAt(state, attacker.x, attacker.y) === 'H') {
-    damage += 2;
-    reasons.push('highland +2');
+  const heightDiff = tileElevation(state, attacker.x, attacker.y)
+    - tileElevation(state, target.x, target.y);
+  const heightBonus = heightDiff > 0
+    ? heightDiff * HIGH_GROUND_PER_LEVEL
+    : heightDiff * UPHILL_PER_LEVEL;
+  if (heightDiff > 0) {
+    damage += heightBonus;
+    reasons.push(`HIGH GROUND +${heightBonus}`);
+  } else if (heightDiff < 0) {
+    damage += heightBonus;
+    reasons.push(`uphill ${heightBonus}`);
   }
   if (attacker.cls === 'lancer' && attacker.movedTiles >= 3) {
     damage += 4;
@@ -204,8 +229,15 @@ export function previewStrike(state, attacker, target) {
     const dealt = seg.damage + (i === 0 ? damage : 0);
     return dealt >= unit.hp + (unit.shield || 0);
   }).length;
+  const dropDamage = shove.segments.reduce(
+    (sum, seg) => sum + seg.notes
+      .filter((n) => n.startsWith('DROP'))
+      .reduce((a, n) => a + Number(n.split('+')[1]), 0),
+    0,
+  );
   return {
     damage, hitChance, shove, total, reasons, chainKills,
+    heightDiff, heightBonus, dropDamage,
     kills: damage + primarySeg.damage >= target.hp + (target.shield || 0),
     coverNote: targetGround.cover ? 'Pinewood: -25% to hit' : '',
   };
@@ -339,7 +371,8 @@ export function spreadFire(state) {
 }
 
 function notePriority(note) {
-  if (note.includes('CHASM')) return 4;
+  if (note.includes('CHASM')) return 5;
+  if (note.includes('DROP')) return 4;
   if (note.includes('FIRE')) return 3;
   if (note.includes('CRUSH')) return 2;
   if (note.includes('ICE')) return 1;
