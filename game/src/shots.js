@@ -2,8 +2,8 @@
 // a real mid-battle state built through the game's own loaders — worn
 // health bars, burning foes, a live preview, one frame resolved through
 // the actual strike code — never a mock-up. The set tells one story:
-// cover previews the CHAIN x3 terrace domino into twin powder kegs
-// (KEG x2, CHAIN x4, 59 damage), frame
+// cover previews the terrace domino into twin powder kegs
+// (KEG x2, CHAIN x5, 75 damage, 3 down), frame
 // two lands a chain on black ice, frame three shoves the Warden off his
 // crown into the chasm, frame four is the payoff. Enemy INTENT arrows
 // and pills are live in every frame, computed by the real planner.
@@ -29,10 +29,11 @@ function setElevations(state, rows) {
 }
 
 // COVER: Bram stands on the terrace top (elevation 2) and is about to
-// shove the Ash Brute into the Skitter into the Stinger — CHAIN x3. The
-// domino falls off the terrace edge through the wildfire into twin
-// powder kegs that chain-detonate and blast a fourth foe into the
-// chain: 11 hit (HIGH GROUND +3) + 34 chain + 14 keg = 59 total,
+// shove the Ash Brute into the Skitter into the Stinger. The domino
+// falls off the terrace edge through the wildfire into twin powder
+// kegs that chain-detonate and blast the Hexer into the Skitter at
+// the basin edge — CHAIN x5: 11 hit (HIGH GROUND +3) + 43 chain +
+// 21 keg = 75 total, 3 down,
 // exact preview on the
 // card, blast radius lit, fat arrow through all three bodies, and
 // every surviving foe's INTENT telegraphed in red.
@@ -74,7 +75,7 @@ function stageCover(game) {
   place(game, 'brute', 4, 3, 14);
   const skitters = state.units.filter((u) => u.cls === 'skitter');
   skitters[0].x = 5; skitters[0].y = 3; skitters[0].hp = 14;
-  skitters[1].x = 8; skitters[1].y = 6; skitters[1].hp = 9; skitters[1].burning = 2;
+  skitters[1].x = 10; skitters[1].y = 5; skitters[1].hp = 9; skitters[1].burning = 2;
   place(game, 'stinger', 6, 3, 13);
   place(game, 'hexer', 9, 4, 17);
   state.kegs = [
@@ -106,12 +107,12 @@ function stageIceChain(game) {
   state.tiles[4][8] = 'O';
   place(game, 'archer', 3, 4, 16);
   place(game, 'knight', 3, 3, 21);
-  place(game, 'pyro', 2, 6, 13);
+  place(game, 'pyro', 2, 5, 13);
   place(game, 'frostmender', 1, 5, 21);
   place(game, 'lancer', 1, 3, 20);
   const skitters = state.units.filter((u) => u.cls === 'skitter');
   skitters[0].x = 5; skitters[0].y = 4; skitters[0].hp = 14;
-  skitters[1].x = 8; skitters[1].y = 6; skitters[1].hp = 14;
+  skitters[1].x = 10; skitters[1].y = 5; skitters[1].hp = 14;
   const brutes = state.units.filter((u) => u.cls === 'brute');
   brutes[0].x = 6; brutes[0].y = 4; brutes[0].hp = 26;
   brutes[1].x = 8; brutes[1].y = 5; brutes[1].hp = 18;
@@ -146,10 +147,10 @@ function stageWardenShove(game) {
   place(game, 'pyro', 2, 4, 11);
   place(game, 'frostmender', 2, 5, 18);
   place(game, 'lancer', 3, 1, 20);
-  place(game, 'brute', 8, 1, 12);
-  place(game, 'hexer', 9, 3, 9);
-  place(game, 'stinger', 8, 5, 16);
-  place(game, 'skitter', 6, 5, 7);
+  place(game, 'brute', 9, 1, 12);
+  place(game, 'hexer', 10, 3, 9);
+  place(game, 'stinger', 9, 5, 16);
+  place(game, 'skitter', 7, 5, 7);
   const knight = game.unitByClass('knight');
   knight.shield = 8;
   game.setActive('knight');

@@ -14,7 +14,7 @@ export const LEVELS = [
   {
     name: '1 · EMBER FORD',
     objective: 'DEFEAT THE ASH BAND',
-    hint: 'CHAIN SHOVE ×3: take the ridge, domino foes off the terrace!',
+    hint: 'CHAIN SHOVE: take the ridge, domino foes off the terrace!',
     rows: [
       '..F....F...',
       '.H..~~..F..',

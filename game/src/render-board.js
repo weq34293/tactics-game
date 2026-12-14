@@ -252,7 +252,7 @@ export function drawIntents(ctx, state, view) {
     const start = { x: from.x + ux * 34, y: from.y + uy * 34 };
     const end = { x: to.x - ux * 30, y: to.y - uy * 30 };
     ctx.save();
-    if (chainIds && !chainIds.has(intent.unitId)) ctx.globalAlpha = 0.35;
+    if (chainIds && !chainIds.has(intent.unitId)) ctx.globalAlpha = 0.16;
     ctx.lineCap = 'round';
     ctx.setLineDash([9, 7]);
     for (const [color, width] of [
@@ -986,12 +986,13 @@ export function drawShoveArrow(ctx, state, view) {
   const payoff = shove.notes.find((n) => /FIRE|CHASM|CRUSH|ICE/.test(n));
   if (shove.chain >= 2) {
     const mid = points[Math.floor(points.length / 2)];
-    drawPill(ctx, `⛓ CHAIN ×${shove.chain}`, mid.x - 18, mid.y - 92, '#ffb703', '#2a1500', 29);
+    drawPill(ctx, `⛓ CHAIN ×${shove.chain}`, mid.x - 18,
+      mid.y - 92, '#ffb703', '#2a1500', 29);
   }
   if (view.preview.heightBonus > 0 && view.active) {
     const at = center(view.active.x, view.active.y);
-    drawPill(ctx, `▲ HIGH GROUND +${view.preview.heightBonus}`, at.x, at.y - 132,
-      'rgba(122,74,18,0.96)', '#ffe9a8', 21);
+    drawPill(ctx, `▲ HIGH GROUND +${view.preview.heightBonus}`, at.x, at.y - 126,
+      'rgba(122,74,18,0.92)', '#ffe9a8', 17);
   }
   const end = points[points.length - 1];
   if (view.preview.dropDamage > 0) {
@@ -1001,7 +1002,7 @@ export function drawShoveArrow(ctx, state, view) {
   if (shove.kegCount) {
     const keg = shove.kegEvents[0];
     const kc = tileCenter(keg.x, keg.y, state);
-    drawPill(ctx, `💥 KEG ×${shove.kegCount}`, kc.px, kc.py - 92,
+    drawPill(ctx, `💥 KEG ×${shove.kegCount}`, kc.px, kc.py - (shove.chain >= 2 ? 134 : 92),
       'rgba(150,52,8,0.96)', '#ffe9a8', 24);
   }
   if (payoff) {

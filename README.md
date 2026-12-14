@@ -6,11 +6,11 @@ ridge, strike downhill, and domino the ash band off terrace edges into
 wildfire, the ford, black ice, basalt walls, powder kegs and the chasm
 across three maps, ending with the Warden on his crown.
 
-**CHAIN SHOVE ×3:** a shoved foe that crashes into another body hurts
+**CHAIN SHOVE:** a shoved foe that crashes into another body hurts
 both (+3 crash) and dominoes it onward with the remaining momentum —
 through fire, across ice, down the chasm, or into a third body. Line
-the ash band up on a terrace shelf and one hit deals **59 damage across
-four foes** — the domino falls through the wildfire into twin powder
+the ash band up on a terrace shelf and one hit deals **75 damage across
+five foes** — the domino falls through the wildfire into twin powder
 kegs that chain-detonate. The preview card simulates the whole chain
 exactly, per body, before you commit.
 

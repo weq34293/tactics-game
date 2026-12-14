@@ -67,7 +67,7 @@ function drawIntentPills(ctx, state, view) {
     const strong = intent.type === 'strike' || intent.type === 'slam'
       || intent.type === 'keg';
     ctx.save();
-    if (chainIds && !chainIds.has(intent.unitId)) ctx.globalAlpha = 0.38;
+    if (chainIds && !chainIds.has(intent.unitId)) ctx.globalAlpha = 0.16;
     ctx.font = `900 ${strong ? 15 : 13}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
     const w = ctx.measureText(label).width + 16;
@@ -174,6 +174,24 @@ function drawUnit(ctx, state, unit, view) {
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(px, py - 12, 50 * pulse, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  if (unit.cls === 'warden') {
+    // Boss presence: a hot halo behind the crown so the Warden reads as
+    // the frame's subject even against the dark chasm basalt.
+    const halo = ctx.createRadialGradient(px, py - 34, 10, px, py - 34, 104);
+    halo.addColorStop(0, 'rgba(255,120,40,0.42)');
+    halo.addColorStop(0.65, 'rgba(255,80,30,0.16)');
+    halo.addColorStop(1, 'rgba(255,80,30,0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(px, py - 34, 104, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,150,60,0.85)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(px, feetY, 52, 18, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
 
