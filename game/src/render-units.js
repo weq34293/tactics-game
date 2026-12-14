@@ -26,7 +26,16 @@ export function drawUnits(ctx, state, view) {
 // it will shoot). Advance and hexfire intents show their verb instead.
 function drawIntentPills(ctx, state, view) {
   if (!view.intents) return;
+  // Preview focus (v4): while a strike preview is up, the chain is the
+  // story. Verb-only telegraphs (ADVANCE / HEXFIRE) step aside and
+  // strike pills for foes outside the chain dim, so the cover frame
+  // reads domino-first instead of label soup. No preview, no change:
+  // every telegraph returns at full strength.
+  const chainIds = view.preview
+    ? new Set(view.preview.shove.segments.map((s) => s.unitId))
+    : null;
   for (const intent of view.intents) {
+    if (chainIds && (intent.type === 'advance' || intent.type === 'hexfire')) continue;
     const foe = state.units.find((u) => u.id === intent.unitId && u.hp > 0);
     if (!foe) continue;
     const { px, py } = unitPixel(state, foe);
@@ -58,6 +67,7 @@ function drawIntentPills(ctx, state, view) {
     const strong = intent.type === 'strike' || intent.type === 'slam'
       || intent.type === 'keg';
     ctx.save();
+    if (chainIds && !chainIds.has(intent.unitId)) ctx.globalAlpha = 0.38;
     ctx.font = `900 ${strong ? 15 : 13}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
     const w = ctx.measureText(label).width + 16;

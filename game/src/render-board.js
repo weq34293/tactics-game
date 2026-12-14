@@ -218,11 +218,17 @@ function drawCliffs(ctx, state, x, y) {
 // carries the exact damage.
 export function drawIntents(ctx, state, view) {
   if (!view.intents) return;
+  // Preview focus (v4, mirrors drawIntentPills): verb-only arrows hide
+  // and non-chain strike arrows dim while a strike preview is up.
+  const chainIds = view.preview
+    ? new Set(view.preview.shove.segments.map((s) => s.unitId))
+    : null;
   const centerOf = (tx, ty, lift = 26) => {
     const { px, py } = tileTopLeft(state, tx, ty);
     return { x: px + TILE / 2, y: py + TILE / 2 - lift };
   };
   for (const intent of view.intents) {
+    if (chainIds && (intent.type === 'advance' || intent.type === 'hexfire')) continue;
     const foe = state.units.find((u) => u.id === intent.unitId && u.hp > 0);
     if (!foe) continue;
     const from = centerOf(foe.x, foe.y, 30);
@@ -246,6 +252,7 @@ export function drawIntents(ctx, state, view) {
     const start = { x: from.x + ux * 34, y: from.y + uy * 34 };
     const end = { x: to.x - ux * 30, y: to.y - uy * 30 };
     ctx.save();
+    if (chainIds && !chainIds.has(intent.unitId)) ctx.globalAlpha = 0.35;
     ctx.lineCap = 'round';
     ctx.setLineDash([9, 7]);
     for (const [color, width] of [

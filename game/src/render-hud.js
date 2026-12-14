@@ -231,15 +231,27 @@ function drawPreviewCard(ctx, state, view) {
   ctx.fillStyle = '#dbe7f5';
   ctx.font = '700 18px system-ui, sans-serif';
   const chainPart = p.shove.hazardDamage - (p.kegDamage || 0);
-  const breakdown = [
+  const breakdownParts = [
     p.damage ? `${p.damage} hit` : null,
     chainPart ? `${chainPart} chain` : null,
     p.kegDamage ? `${p.kegDamage} keg` : null,
-  ].filter(Boolean).join(' + ');
-  if (ctx.measureText(breakdown).width > cardW - totalW - 40) {
-    ctx.font = '700 15px system-ui, sans-serif';
+  ].filter(Boolean);
+  const breakdown = breakdownParts.join(' + ');
+  // v4: never let the breakdown run off the card (the v3 cover clipped
+  // "11 hit + 34 chain + 14 keg" at the panel edge). Shrink first, then
+  // split into two right-column lines under TOTAL DAMAGE.
+  const breakdownW = cardW - totalW - 40;
+  ctx.font = '700 15px system-ui, sans-serif';
+  if (ctx.measureText(breakdown).width <= breakdownW) {
+    ctx.fillText(breakdown, cardX + 26 + totalW, 396);
+  } else if (breakdownParts.length >= 2) {
+    const first = breakdownParts.slice(0, -1).join(' + ');
+    const second = `+ ${breakdownParts[breakdownParts.length - 1]}`;
+    ctx.fillText(first, cardX + 26 + totalW, 386);
+    ctx.fillText(second, cardX + 26 + totalW, 404);
+  } else {
+    ctx.fillText(breakdown, cardX + 26 + totalW, 396);
   }
-  ctx.fillText(breakdown, cardX + 26 + totalW, 396);
   ctx.font = '900 22px system-ui, sans-serif';
   ctx.fillStyle = p.hitChance >= 85 ? '#7ee787' : '#ffb703';
   ctx.fillText(`${p.hitChance}% TO HIT`, cardX + 14, 428);
@@ -276,9 +288,19 @@ function drawPreviewCard(ctx, state, view) {
         })
         .join(' ');
       ctx.fillStyle = seg.side === 'enemy' ? '#ffb703' : '#ff8a80';
-      const segLine = `▸ ${name} ${seg.damage}${parts ? `  ${parts}` : ''}`;
-      ctx.font = ctx.measureText(segLine).width > cardW - 28
-        ? '800 12px system-ui, sans-serif' : '800 14px system-ui, sans-serif';
+      // v4: shrink until the line fits the card; if even 11px overflows,
+      // drop trailing payoff tags with an ellipsis instead of clipping
+      // mid-word at the panel edge (v3 cover bug).
+      let segLine = `▸ ${name} ${seg.damage}${parts ? `  ${parts}` : ''}`;
+      let segSize = 14;
+      ctx.font = `800 ${segSize}px system-ui, sans-serif`;
+      while (segSize > 11 && ctx.measureText(segLine).width > cardW - 28) {
+        segSize -= 1;
+        ctx.font = `800 ${segSize}px system-ui, sans-serif`;
+      }
+      while (segLine.includes(' ') && ctx.measureText(segLine).width > cardW - 28) {
+        segLine = `${segLine.slice(0, segLine.lastIndexOf(' '))}…`;
+      }
       ctx.fillText(segLine, cardX + 14, y);
       ctx.font = '800 14px system-ui, sans-serif';
       y += 25;
